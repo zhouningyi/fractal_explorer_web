@@ -75,6 +75,11 @@
   .t0 { background: #4cc38a; }
   .t1 { background: #e5a13a; }
   .t2 { background: #565c66; }
+  .tsaved { background: #e5c13a; }
+  .file.saved { display: flex; align-items: center; gap: 4px; }
+  .file.saved .fn { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .delsaved { flex: none; background: none; border: none; color: var(--dim); cursor: pointer; padding: 0 4px; font-size: 14px; line-height: 1; }
+  .delsaved:hover { color: #ff6b6b; }
   #legend { padding: 6px 12px; border-top: 1px solid var(--line); color: var(--dim); font-size: 10.5px; line-height: 1.9; }
 
   /* ---------- 中间画布 ---------- */
@@ -304,6 +309,7 @@
     <div class="row"><label>逃逸半径²</label><input type="range" id="bailout" min="4" max="1000" step="1"><span class="val" id="bailout_v"></span></div>
     <div class="btns">
       <button id="resetview">复位视图</button>
+      <button id="saveas">另存为</button>
       <button id="savepng">保存 PNG</button>
       <label class="chk"><input type="checkbox" id="showref"> 对照图</label>
     </div>
@@ -698,8 +704,20 @@ window.addEventListener('resize', resize);
 const listEl = document.getElementById('list');
 let activeEl = null;
 
+// ======================= 我的作品（另存为的快照，localStorage） =======================
+const SAVED_KEY = 'fractal.saved.v1';
+function loadSaved() {
+  try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch (e) { return []; }
+}
+function writeSaved(arr) {
+  try { localStorage.setItem(SAVED_KEY, JSON.stringify(arr)); } catch (e) {}
+}
+
+let currentFilter = '';
 function buildTree(filter) {
+  currentFilter = filter || '';
   listEl.innerHTML = '';
+  renderSavedGroup(currentFilter);
   PRESETS.forEach((grp, gi) => {
     const files = filter
       ? grp.files.filter(f => f.name.toLowerCase().includes(filter) || grp.folder.toLowerCase().includes(filter))
@@ -736,6 +754,45 @@ function buildTree(filter) {
     });
   });
 }
+// 渲染树顶"我的作品"分组
+function renderSavedGroup(filter) {
+  const arr = loadSaved();
+  const items = filter ? arr.filter(s => (s.name || '').toLowerCase().includes(filter)) : arr;
+  if (!items.length) return;
+  const fd = document.createElement('div');
+  fd.className = 'fold';
+  fd.innerHTML = `<span class="arr">▾</span>★ 我的作品 <span class="n">(${items.length})</span>`;
+  listEl.appendChild(fd);
+  const box = document.createElement('div');
+  listEl.appendChild(box);
+  fd.addEventListener('click', () => {
+    const show = box.style.display === 'none';
+    box.style.display = show ? '' : 'none';
+    fd.querySelector('.arr').textContent = show ? '▾' : '▸';
+  });
+  items.forEach(s => {
+    const el = document.createElement('div');
+    el.className = 'file saved';
+    el.dataset.savedId = s.id;
+    el.innerHTML = `<span class="dot tsaved"></span><span class="fn"></span><button class="delsaved" title="删除">×</button>`;
+    el.querySelector('.fn').textContent = s.name;
+    el.addEventListener('click', e => {
+      if (e.target.closest('.delsaved')) return;
+      navMode = 'files';
+      if (activeEl) activeEl.classList.remove('active');
+      activeEl = el;
+      el.classList.add('active');
+      applySession(s);
+    });
+    el.querySelector('.delsaved').addEventListener('click', e => {
+      e.stopPropagation();
+      writeSaved(loadSaved().filter(x => x.id !== s.id));
+      buildTree(currentFilter);
+    });
+    box.appendChild(el);
+  });
+}
+
 document.getElementById('search').addEventListener('input', e => buildTree(e.target.value.trim().toLowerCase()));
 document.getElementById('search').addEventListener('focus', () => { navMode = 'files'; });
 
@@ -1018,40 +1075,23 @@ $('revertformula').addEventListener('click', () => {
 // ======================= 会话记忆（localStorage） =======================
 const STORE_KEY = 'fractal.session.v1';
 let saveT = null;
-function writeSession() {
-  if (!S.lastFRS) return;
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({
-      frs: S.lastFRS.text, name: S.lastFRS.name,
-      over: {
-        center: S.center, scale: S.scale, rot: S.rot,
-        density: S.density, offset: S.offset, mapmode: S.mapmode,
-        maxIter: S.maxIter, bailout: S.bailout,
-        params: S.params, cval: S.cval,
-        palNodes: S.palNodes, palSel: S.palSelKey, formula: $('formula').value,
-      },
-    }));
-  } catch (e) { /* 隐私模式等场景下静默 */ }
+// 当前全部可覆盖状态（视图/参数/渐变/公式）
+function currentOver() {
+  return {
+    center: S.center, scale: S.scale, rot: S.rot,
+    density: S.density, offset: S.offset, mapmode: S.mapmode,
+    maxIter: S.maxIter, bailout: S.bailout,
+    params: S.params, cval: S.cval,
+    palNodes: S.palNodes, palSel: S.palSelKey, formula: $('formula').value,
+  };
 }
-function saveSession() {           // 防抖：连续拖动时避免频繁写入
-  clearTimeout(saveT);
-  saveT = setTimeout(writeSession, 500);
+// 当前作品完整快照（原始 FRS + 覆盖状态），自包含可重现
+function snapshot() {
+  return { frs: S.lastFRS.text, name: S.lastFRS.name, over: currentOver() };
 }
-function flushSession() {          // 立即写入：切换作品 / 页面卸载时不丢
-  clearTimeout(saveT);
-  writeSession();
-}
-window.addEventListener('beforeunload', flushSession);
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') flushSession();
-});
-
-function restoreSession() {
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) {}
-  if (!saved || !saved.frs) return false;
-  loadFRS(saved.frs, saved.name);
-  const o = saved.over || {};
+// 把覆盖状态应用到 S 并刷新 UI
+function applyOver(o) {
+  if (!o) return;
   try {
     if (Array.isArray(o.center)) S.center = o.center;
     for (const k of ['scale','rot','density','offset','mapmode','maxIter','bailout']) {
@@ -1074,6 +1114,38 @@ function restoreSession() {
     buildParamSliders();
     render();
   } catch (e) {}
+}
+// 加载一个快照（拖入 JSON / 点击"我的作品"）
+function applySession(saved) {
+  if (!saved || !saved.frs) return false;
+  loadFRS(saved.frs, saved.name);
+  applyOver(saved.over);
+  flushSession();
+  return true;
+}
+function writeSession() {
+  if (!S.lastFRS) return;
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(snapshot())); } catch (e) { /* 隐私模式等场景下静默 */ }
+}
+function saveSession() {           // 防抖：连续拖动时避免频繁写入
+  clearTimeout(saveT);
+  saveT = setTimeout(writeSession, 500);
+}
+function flushSession() {          // 立即写入：切换作品 / 页面卸载时不丢
+  clearTimeout(saveT);
+  writeSession();
+}
+window.addEventListener('beforeunload', flushSession);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushSession();
+});
+
+function restoreSession() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) {}
+  if (!saved || !saved.frs) return false;
+  loadFRS(saved.frs, saved.name);
+  applyOver(saved.over || {});
   // 高亮并展开文件树对应项
   const parts = (saved.name || '').split('/');
   const el = [...document.querySelectorAll('.file')].find(
@@ -1097,6 +1169,33 @@ $('savepng').addEventListener('click', () => {
   a.download = 'fractal.png';
   a.href = cv.toDataURL('image/png');
   a.click();
+});
+
+// 另存为：把当前创作（公式+渐变+参数+视图）存入"我的作品"并导出自包含 .json
+let savedSeq = 0;
+$('saveas').addEventListener('click', () => {
+  if (!S.lastFRS) return;
+  const base = (S.lastFRS.name || 'fractal').split('/').pop().replace(/\.frs$/i, '');
+  const name = prompt('另存为（作品名）：', base + ' 副本');
+  if (name === null) return;
+  const nm = name.trim() || base + ' 副本';
+  const snap = snapshot();
+  const item = { id: 'sv' + Date.now() + '_' + (savedSeq++), name: nm, ts: new Date().toISOString(), frs: snap.frs, over: snap.over };
+  const arr = loadSaved();
+  arr.unshift(item);
+  writeSaved(arr);
+  buildTree(currentFilter);
+  // 高亮新项
+  const el = listEl.querySelector(`.file.saved[data-saved-id="${item.id}"]`);
+  if (el) { if (activeEl) activeEl.classList.remove('active'); activeEl = el; el.classList.add('active'); }
+  // 导出文件
+  const blob = new Blob([JSON.stringify(item, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.download = nm.replace(/[\/\\:*?"<>|]/g, '_') + '.fractal.json';
+  a.href = URL.createObjectURL(blob);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  $('status').textContent = '✓ 已另存为「' + nm + '」';
 });
 $('showref').addEventListener('change', e => {
   const ref = $('ref');
@@ -1181,7 +1280,20 @@ window.addEventListener('drop', e => {
   dragDepth = 0;
   hint.style.display = 'none';
   for (const f of e.dataTransfer.files) {
-    if (/\.frs$/i.test(f.name)) {
+    if (/\.json$/i.test(f.name)) {
+      const rd = new FileReader();
+      rd.onload = () => {
+        try {
+          const obj = JSON.parse(rd.result);
+          if (obj && obj.frs) {
+            applySession(obj);
+            if (activeEl) { activeEl.classList.remove('active'); activeEl = null; }
+            $('status').textContent = '✓ 已载入快照「' + (obj.name || f.name) + '」';
+          }
+        } catch (err) { $('status').textContent = '⚠ 无法解析 JSON: ' + err.message; }
+      };
+      rd.readAsText(f);
+    } else if (/\.frs$/i.test(f.name)) {
       const rd = new FileReader();
       rd.onload = () => loadFRS(new TextDecoder('windows-1252').decode(rd.result), f.name);
       rd.readAsArrayBuffer(f);
