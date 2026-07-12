@@ -343,8 +343,19 @@ function nodesToData(nodes) {
   return data;
 }
 
+// ColorOrder = RGB 通道排列，perm = CO % 6（Playwright 全量对照投票：CO=0/1/5 共 140 对确认）
+const CO_PERMS = [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
+function applyColorOrder(nodes, co) {
+  const pm = CO_PERMS[((co % 6) + 6) % 6];
+  return nodes.map(n => {
+    const c = [n.r, n.g, n.b];
+    return { x: n.x, r: c[pm[0]], g: c[pm[1]], b: c[pm[2]] };
+  });
+}
+
 // 从 FRS 提取节点；非 UF 类型近似为三角波标准调色板再采样成节点
 function paletteFromFRS(sec) {
+  const co = num(sec['colors'] || {}, 'colororder', 0);
   const type = num(sec['colors'] || {}, 'palette type', 99);
   const up = sec['uf palette'];
   if (type === 99 && up) {
@@ -358,7 +369,7 @@ function paletteFromFRS(sec) {
         b: num(up, `node${i}b`, 0),
       });
     }
-    if (nodes.length >= 2) return { nodes, exact: true };
+    if (nodes.length >= 2) return { nodes: applyColorOrder(nodes, co), exact: true };
   }
   // 标准调色板近似：c(i) = 三角波(i*step + shift)
   const sp = sec['standart palette'] || {};
@@ -372,7 +383,7 @@ function paletteFromFRS(sec) {
       b: tri(i * num(sp, 'bluestep', 5)  + num(sp, 'blueshift', 0) * 2),
     });
   }
-  return { nodes, exact: false };
+  return { nodes: applyColorOrder(nodes, co), exact: false };
 }
 
 // 渐变预设库
@@ -431,6 +442,7 @@ ${code}
   if (n < 0.0) col = u_inside;
   else {
     float v;
+    n += 2.0;   // FE 的迭代计数比循环序号多 2（Playwright 对照校准）
     if (u_mapmode == 1) v = sqrt(n) * u_density;
     else if (u_mapmode == 2) v = log(n + 1.0) * u_density;
     else v = n * u_density;

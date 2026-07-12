@@ -29,7 +29,14 @@ python3 build_presets.py   # 扫描 1-original → presets.js（排除 fe 202 �
 | `[UserFrm]` | Pascal 写的迭代公式（Popcorn 族：`x -= Σ pᵣ·sin(嵌套sin/cos)`），本页面直接翻译成 GLSL |
 | `[Fractal]` | 视图（X/Y/W_Coord 为左上角+宽度）、旋转、参数 P1~P4、Julia 常数 PJ、BailOut、MaxIter |
 | `[UF palette]` | 精确调色板节点（0..359 循环渐变）——**颜色不需要从图片提取** |
-| `[Colors]` | `UFDensity` / `IterChanging`：有效调色板步进 ≈ UFDensity ÷ IterChanging（对照 133-14 拟合） |
+| `[Colors]` | 颜色映射规则（Playwright 全量对照校准，见下） |
+
+颜色映射（用 165 对 FRS+JPG 逐像素比对逆向）：
+
+- 调色板步进 = `UFDensity ÷ max(1, IterChanging)`，索引 = `(逃逸迭代数 + 2) × 步进 mod 360`
+- `ColorOrder`（0..11）是 RGB 通道排列：`perm = CO % 6`，按 [RGB, RBG, GRB, GBR, BRG, BGR] 重排调色板（CO=0/1/5 三档共 140 对样本确认；CO≥6 样本少且 JPG 多与保存视图不符，沿用同规则）
+- 校准效果：全量平均误差 71.1 → 64.5（/255·3 通道），86 改善 / 45 变差 / 34 持平；
+  变差的多为作者保存 FRS 后又调整过视图/调色板再出图的作品
 
 133 水墨全系列 40 个文件均为 UF palette（type 99）、同族 Popcorn 公式，都可直接拖入渲染。
 
