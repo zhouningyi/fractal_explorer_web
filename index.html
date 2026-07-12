@@ -169,6 +169,7 @@
   .swatch:hover { border-color: #6a7280; }
   .swatch.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .swlabel { color: var(--dim); font-size: 11px; margin: 6px 0 4px; }
+  #worksel_bar { height: 16px; border-radius: 3px; border: 1px solid var(--line); margin: 6px 0 4px; }
   .stop { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .stop input[type=color] { width: 30px; height: 22px; border: none; background: none; padding: 0; cursor: pointer; }
   .stop input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
@@ -221,8 +222,11 @@
     <b>渐变</b>
     <div id="palbar" title="点击可在此位置添加节点"></div>
     <div id="pallib" class="swgrid"></div>
-    <div class="swlabel">作品色带（<span id="worklib_n">0</span> 种，点击应用）</div>
-    <div id="worklib" class="swgrid tall"></div>
+    <div class="row">
+      <label>作品色带</label>
+      <select id="worksel" style="flex:1"></select>
+    </div>
+    <div id="worksel_bar"></div>
     <div id="stops"></div>
     <div class="btns">
       <button id="addstop">＋节点</button>
@@ -528,6 +532,7 @@ const S = {
   home: null,
   palNodes: [{x:0,r:0,g:0,b:0},{x:180,r:255,g:255,b:255}],
   frsNodes: null,     // 原作调色板（供"原作"预设恢复）
+  palSelKey: null,    // 当前选中的色带标识（preset:i / work:folder/name），持久化到 localStorage
   animate: false,
 };
 
@@ -573,10 +578,9 @@ function loadFRS(text, name) {
   if (!pal.exact) notes.push('调色板为近似三角波');
   S.palNodes = pal.nodes.map(n => ({...n}));
   S.frsNodes = pal.nodes.map(n => ({...n}));
-  if (frsSwatch) {
-    frsSwatch.style.background = gradientCSS(S.frsNodes);
-    selectSwatch(frsSwatch);
-  }
+  if (frsSwatch) frsSwatch.style.background = gradientCSS(S.frsNodes);
+  S.palSelKey = 'preset:0';
+  syncPalSelUI();
 
   try {
     compile('', indent(tf.text));
@@ -687,58 +691,92 @@ function gradientCSS(nodes) {
   for (let i = 0; i < 360; i += 12) stops.push(`rgb(${data[i*4]},${data[i*4+1]},${data[i*4+2]}) ${(i/3.6).toFixed(1)}%`);
   return `linear-gradient(90deg, ${stops.join(',')})`;
 }
-function selectSwatch(el) {
-  document.querySelectorAll('.swatch.sel').forEach(s => s.classList.remove('sel'));
-  if (el) el.classList.add('sel');
+// 应用一组调色板节点，key 标识来源（preset:i / work:folder/name / null=自定义）
+function applyPalette(nodes, key) {
+  if (!nodes || nodes.length < 2) return;
+  S.palNodes = nodes.map(n => ({...n}));
+  S.palSelKey = key || null;
+  uploadPalette();
+  buildStopEditor();
+  render();
+  syncPalSelUI();
 }
-function makeSwatch(title, getNodes) {
-  const el = document.createElement('div');
-  el.className = 'swatch';
-  el.title = title;
-  el.addEventListener('click', () => {
-    const ns = getNodes();
-    if (!ns || ns.length < 2) return;
-    S.palNodes = ns.map(n => ({...n}));
-    uploadPalette();
-    buildStopEditor();
-    render();
-    selectSwatch(el);
-  });
-  return el;
+// 根据 S.palSelKey 同步高亮预设色带 + 下拉框选中项
+function syncPalSelUI() {
+  document.querySelectorAll('.swatch.sel').forEach(s => s.classList.remove('sel'));
+  const sel = document.getElementById('worksel');
+  const k = S.palSelKey || '';
+  if (k.startsWith('preset:')) {
+    const sw = document.querySelectorAll('#pallib .swatch')[+k.slice(7)];
+    if (sw) sw.classList.add('sel');
+    if (sel) sel.value = '';
+  } else if (k.startsWith('work:')) {
+    const i = WORK_PALS.findIndex(w => w.key === k);
+    if (sel) sel.value = i >= 0 ? String(i) : '';
+  } else if (sel) {
+    sel.value = '';
+  }
+  const bar = document.getElementById('worksel_bar');
+  const wp = sel && WORK_PALS[parseInt(sel.value)];
+  if (bar) bar.style.background = wp ? gradientCSS(wp.nodes) : 'transparent';
 }
 
-// 精选预设（首格 = 当前作品原作色带）
+// 精选预设（首格 = 当前作品原作色带），可视化色带
 let frsSwatch = null;
 {
   const box = document.getElementById('pallib');
   PAL_LIB.forEach(([label, nodes], i) => {
-    const el = makeSwatch(label, () => i === 0 ? S.frsNodes : nodes);
+    const el = document.createElement('div');
+    el.className = 'swatch';
+    el.title = label;
     if (i === 0) { el.textContent = '原作'; frsSwatch = el; }
     else el.style.background = gradientCSS(nodes);
+    el.addEventListener('click', () => applyPalette(i === 0 ? S.frsNodes : nodes, 'preset:' + i));
     box.appendChild(el);
   });
 }
 
-// 作品色带库：从全部 FRS 提取 UF 调色板并去重
+// 作品色带库：从全部 FRS 提取 UF 调色板并去重 → 下拉框
+const WORK_PALS = [];
 {
-  const box = document.getElementById('worklib');
   const seen = new Set();
-  let n = 0;
   for (const g of PRESETS) for (const f of g.files) {
     const pal = paletteFromFRS(parseFRS(f.frs));
     if (!pal.exact) continue;
     const sig = pal.nodes.map(nd => `${nd.x},${nd.r},${nd.g},${nd.b}`).join(';');
     if (seen.has(sig)) continue;
     seen.add(sig);
-    const el = makeSwatch(`${g.folder}/${f.name}`, () => pal.nodes);
-    el.style.background = gradientCSS(pal.nodes);
-    box.appendChild(el);
-    n++;
+    WORK_PALS.push({ key: `work:${g.folder}/${f.name}`, label: `${g.folder}/${f.name}`, nodes: pal.nodes });
   }
-  document.getElementById('worklib_n').textContent = n;
+  const sel = document.getElementById('worksel');
+  const ph = document.createElement('option');
+  ph.value = '';
+  ph.textContent = `选择作品色带（${WORK_PALS.length} 种）…`;
+  sel.appendChild(ph);
+  WORK_PALS.forEach((wp, i) => {
+    const o = document.createElement('option');
+    o.value = String(i);
+    o.textContent = wp.label;
+    sel.appendChild(o);
+  });
+  const bar = document.getElementById('worksel_bar');
+  const preview = () => {
+    const wp = WORK_PALS[parseInt(sel.value)];
+    bar.style.background = wp ? gradientCSS(wp.nodes) : 'transparent';
+  };
+  sel.addEventListener('change', () => {
+    const wp = WORK_PALS[parseInt(sel.value)];
+    if (wp) applyPalette(wp.nodes, wp.key);
+    preview();
+  });
 }
 
 const hex = n => '#' + [n.r, n.g, n.b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+
+// 手动改动节点后 → 标记为自定义（取消色带选中态）
+function markCustom() {
+  if (S.palSelKey !== null) { S.palSelKey = null; syncPalSelUI(); }
+}
 
 function buildStopEditor() {
   const box = document.getElementById('stops');
@@ -754,17 +792,17 @@ function buildStopEditor() {
     row.querySelector('input[type=color]').addEventListener('input', () => {
       const v = colI.value;
       node.r = parseInt(v.slice(1,3),16); node.g = parseInt(v.slice(3,5),16); node.b = parseInt(v.slice(5,7),16);
-      uploadPalette(); render();
+      markCustom(); uploadPalette(); render();
     });
     posI.addEventListener('input', () => {
       node.x = parseInt(posI.value);
       row.querySelector('.pos').textContent = node.x;
-      uploadPalette(); render();
+      markCustom(); uploadPalette(); render();
     });
     row.querySelector('button').addEventListener('click', () => {
       if (S.palNodes.length <= 2) return;
       S.palNodes.splice(S.palNodes.indexOf(node), 1);
-      uploadPalette(); buildStopEditor(); render();
+      markCustom(); uploadPalette(); buildStopEditor(); render();
     });
     box.appendChild(row);
   });
@@ -779,7 +817,7 @@ function addStopAt(x) {
   const data = nodesToData(S.palNodes);
   const i = Math.max(0, Math.min(359, x));
   S.palNodes.push({ x: i, r: data[i*4], g: data[i*4+1], b: data[i*4+2] });
-  uploadPalette(); buildStopEditor(); render();
+  markCustom(); uploadPalette(); buildStopEditor(); render();
 }
 
 document.getElementById('randpal').addEventListener('click', () => {
@@ -793,9 +831,7 @@ document.getElementById('randpal').addEventListener('click', () => {
     const [r, g, b] = hsl2rgb(h, s, l);
     nodes.push({ x: Math.floor(i * 360 / k), r, g, b });
   }
-  S.palNodes = nodes;
-  selectSwatch(null);
-  uploadPalette(); buildStopEditor(); render();
+  applyPalette(nodes, null);
 });
 function hsl2rgb(h, s, l) {
   const f = n => {
@@ -910,7 +946,7 @@ function saveSession() {
           density: S.density, offset: S.offset, mapmode: S.mapmode,
           maxIter: S.maxIter, bailout: S.bailout,
           params: S.params, cval: S.cval,
-          palNodes: S.palNodes, formula: $('formula').value,
+          palNodes: S.palNodes, palSel: S.palSelKey, formula: $('formula').value,
         },
       }));
     } catch (e) { /* 隐私模式等场景下静默 */ }
@@ -935,6 +971,8 @@ function restoreSession() {
       uploadPalette();
       buildStopEditor();
     }
+    S.palSelKey = o.palSel || null;
+    syncPalSelUI();
     if (o.formula && o.formula !== S.frsFormula) {
       $('formula').value = o.formula;
       applyFormula(true);
