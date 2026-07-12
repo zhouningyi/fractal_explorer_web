@@ -169,7 +169,51 @@
   .swatch:hover { border-color: #6a7280; }
   .swatch.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .swlabel { color: var(--dim); font-size: 11px; margin: 6px 0 4px; }
-  #worksel_bar { height: 16px; border-radius: 3px; border: 1px solid var(--line); margin: 6px 0 4px; }
+  /* 可视化下拉 */
+  .dd { position: relative; flex: 1; min-width: 0; }
+  #workdd_btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px;
+    text-align: left;
+  }
+  .dd-bar { width: 42px; height: 14px; flex: none; border-radius: 3px; border: 1px solid var(--line); background: transparent; }
+  #workdd_label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+  .dd-arr { flex: none; color: var(--dim); font-size: 10px; }
+  .dd-panel {
+    position: absolute;
+    top: calc(100% + 3px);
+    left: 0;
+    right: 0;
+    z-index: 30;
+    background: #1a1d23;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.5);
+    padding: 6px;
+    display: none;
+  }
+  .dd-panel.open { display: block; }
+  #workdd_search {
+    width: 100%;
+    background: #16181d;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--text);
+    padding: 4px 7px;
+    font-size: 12px;
+    outline: none;
+    margin-bottom: 6px;
+  }
+  #workdd_search:focus { border-color: var(--accent); }
+  #workdd_list { max-height: 300px; overflow-y: auto; }
+  .dd-item { display: flex; align-items: center; gap: 7px; padding: 3px 5px; border-radius: 3px; cursor: pointer; }
+  .dd-item:hover { background: #262a31; }
+  .dd-item.sel { background: #2a3f55; }
+  .dd-item .b { width: 56px; height: 14px; flex: none; border-radius: 3px; border: 1px solid var(--line); }
+  .dd-item .t { font-size: 11px; color: #b9bec7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .stop { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .stop input[type=color] { width: 30px; height: 22px; border: none; background: none; padding: 0; cursor: pointer; }
   .stop input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
@@ -224,9 +268,18 @@
     <div id="pallib" class="swgrid"></div>
     <div class="row">
       <label>作品色带</label>
-      <select id="worksel" style="flex:1"></select>
+      <div id="workdd" class="dd">
+        <button id="workdd_btn" type="button">
+          <span id="workdd_bar" class="dd-bar"></span>
+          <span id="workdd_label">选择作品色带…</span>
+          <span class="dd-arr">▾</span>
+        </button>
+        <div id="workdd_panel" class="dd-panel">
+          <input id="workdd_search" type="text" placeholder="搜索作品名…" spellcheck="false">
+          <div id="workdd_list"></div>
+        </div>
+      </div>
     </div>
-    <div id="worksel_bar"></div>
     <div id="stops"></div>
     <div class="btns">
       <button id="addstop">＋节点</button>
@@ -702,24 +755,29 @@ function applyPalette(nodes, key) {
   render();
   syncPalSelUI();
 }
-// 根据 S.palSelKey 同步高亮预设色带 + 下拉框选中项
+// 根据 S.palSelKey 同步高亮预设色带 + 自定义下拉的触发按钮/列表选中态
 function syncPalSelUI() {
   document.querySelectorAll('.swatch.sel').forEach(s => s.classList.remove('sel'));
-  const sel = document.getElementById('worksel');
+  const list = document.getElementById('workdd_list');
+  if (list) list.querySelectorAll('.dd-item.sel').forEach(it => it.classList.remove('sel'));
+  const bar = document.getElementById('workdd_bar');
+  const label = document.getElementById('workdd_label');
   const k = S.palSelKey || '';
   if (k.startsWith('preset:')) {
     const sw = document.querySelectorAll('#pallib .swatch')[+k.slice(7)];
     if (sw) sw.classList.add('sel');
-    if (sel) sel.value = '';
+    if (bar) bar.style.background = 'transparent';
+    if (label) label.textContent = '选择作品色带…';
   } else if (k.startsWith('work:')) {
     const i = WORK_PALS.findIndex(w => w.key === k);
-    if (sel) sel.value = i >= 0 ? String(i) : '';
-  } else if (sel) {
-    sel.value = '';
+    const wp = WORK_PALS[i];
+    if (bar) bar.style.background = wp ? gradientCSS(wp.nodes) : 'transparent';
+    if (label) label.textContent = wp ? wp.label : '选择作品色带…';
+    if (list && i >= 0) { const it = list.querySelector(`.dd-item[data-i="${i}"]`); if (it) it.classList.add('sel'); }
+  } else {
+    if (bar) bar.style.background = 'transparent';
+    if (label) label.textContent = '自定义';
   }
-  const bar = document.getElementById('worksel_bar');
-  const wp = sel && WORK_PALS[parseInt(sel.value)];
-  if (bar) bar.style.background = wp ? gradientCSS(wp.nodes) : 'transparent';
 }
 
 // 精选预设（首格 = 当前作品原作色带），可视化色带
@@ -749,27 +807,49 @@ const WORK_PALS = [];
     seen.add(sig);
     WORK_PALS.push({ key: `work:${g.folder}/${f.name}`, label: `${g.folder}/${f.name}`, nodes: pal.nodes });
   }
-  const sel = document.getElementById('worksel');
-  const ph = document.createElement('option');
-  ph.value = '';
-  ph.textContent = `选择作品色带（${WORK_PALS.length} 种）…`;
-  sel.appendChild(ph);
+  // 构建可视化下拉列表（每项 = 渐变条 + 作品名）
+  const listBox = document.getElementById('workdd_list');
+  document.getElementById('workdd_label').textContent = `选择作品色带（${WORK_PALS.length} 种）…`;
   WORK_PALS.forEach((wp, i) => {
-    const o = document.createElement('option');
-    o.value = String(i);
-    o.textContent = wp.label;
-    sel.appendChild(o);
+    const item = document.createElement('div');
+    item.className = 'dd-item';
+    item.dataset.i = i;
+    const b = document.createElement('span');
+    b.className = 'b';
+    b.style.background = gradientCSS(wp.nodes);
+    const t = document.createElement('span');
+    t.className = 't';
+    t.textContent = wp.label;
+    item.append(b, t);
+    item.addEventListener('click', () => { applyPalette(wp.nodes, wp.key); closeDD(); });
+    listBox.appendChild(item);
   });
-  const bar = document.getElementById('worksel_bar');
-  const preview = () => {
-    const wp = WORK_PALS[parseInt(sel.value)];
-    bar.style.background = wp ? gradientCSS(wp.nodes) : 'transparent';
-  };
-  sel.addEventListener('change', () => {
-    const wp = WORK_PALS[parseInt(sel.value)];
-    if (wp) applyPalette(wp.nodes, wp.key);
-    preview();
-  });
+
+  const dd = document.getElementById('workdd');
+  const btn = document.getElementById('workdd_btn');
+  const panel = document.getElementById('workdd_panel');
+  const search = document.getElementById('workdd_search');
+  function openDD() {
+    panel.classList.add('open');
+    search.value = '';
+    filterDD('');
+    // 滚动到当前选中项
+    const selItem = listBox.querySelector('.dd-item.sel');
+    if (selItem) selItem.scrollIntoView({ block: 'center' });
+    search.focus();
+  }
+  function closeDD() { panel.classList.remove('open'); }
+  function filterDD(q) {
+    q = q.toLowerCase();
+    for (const it of listBox.children) {
+      const wp = WORK_PALS[+it.dataset.i];
+      it.style.display = (!q || wp.label.toLowerCase().includes(q)) ? '' : 'none';
+    }
+  }
+  btn.addEventListener('click', () => panel.classList.contains('open') ? closeDD() : openDD());
+  search.addEventListener('input', () => filterDD(search.value.trim()));
+  search.addEventListener('keydown', e => { if (e.key === 'Escape') closeDD(); });
+  document.addEventListener('click', e => { if (!dd.contains(e.target)) closeDD(); });
 }
 
 const hex = n => '#' + [n.r, n.g, n.b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
