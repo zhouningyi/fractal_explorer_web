@@ -2,10 +2,11 @@
 
 用 WebGL 复现 Fractal Explorer 2.02 的 `.FRS` 分形作品（《数学的美学世界》133 水墨系列）。
 
-一个产品三个模式（顶部标签切换，`index.html` 内嵌）：
+一个产品四个模式（顶部标签切换，`index.html` 内嵌）：
 - **分形浏览器**（下述主体，`index.html`）
 - **反应扩散** — `gray-scott.html`，Gray-Scott 图灵斑图 WebGL2 实时模拟
 - **奇怪吸引子** — `attractors.html`，2D 混沌映射的密度渲染（一次成形）
+- **湍流** — `turbulence.html`，fBm 域扭曲 / 卷曲流，真正的流体/大理石/墨散质感
 
 ---
 
@@ -124,3 +125,17 @@ for f in *.JPG; do sips -Z 800 --setProperty formatOptions 70 "$f" --out "previe
 - 「🎲 随机参数」自动找不发散、不退化的参数;5 种调色板;保存 PNG
 
 **扩展方向**:GPU additive-blend 加速(几千万点实时)、对称混沌(Symmetric Icons)、3D 吸引子投影、参数动画补间。
+
+---
+
+## turbulence.html — 湍流分形（fBm 域扭曲 / 卷曲流）
+
+浏览器直接打开。图形学里真正的"湍流"不是迭代分形,而是 **fBm(分形布朗运动)+ 域扭曲**——和 Popcorn 是两套东西,平滑有机、可实时动画流动。三种模式:
+
+- **域扭曲(Inigo Quilez)**:把坐标用 fBm 反复扭曲 `fbm(p + w·fbm(p + w·fbm(p)))`,用中间向量 q/r 分层着色 → 流体/大理石/水墨
+- **湍流脊(ridged)**:`Σ (1−|noise|)` 叠加出尖脊 → 云、烟
+- **卷曲流(advection)**:沿隐藏噪声流场迭代推移坐标 → 墨滴扩散、涡旋
+
+参数:层数(octaves)、扭曲强度、缩放、细节增益(gain)、流速(动画)、对比;5 种调色板(水墨/青绿山水/熔岩/深海/霞光);「换形态」随机种子、暂停流动、保存 PNG。
+
+参考:[IQ · domain warping](https://iquilezles.org/articles/warp/) · [IQ · fBm](https://iquilezles.org/articles/fbm/) · [The Book of Shaders ch.13](https://thebookofshaders.com/13/) · [GM Shaders · Turbulence](https://mini.gmshaders.com/p/turbulence)
