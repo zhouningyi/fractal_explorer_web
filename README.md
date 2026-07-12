@@ -6,7 +6,8 @@
 - **分形浏览器**（下述主体，`index.html`）
 - **反应扩散** — `gray-scott.html`，Gray-Scott 图灵斑图 WebGL2 实时模拟
 - **奇怪吸引子** — `attractors.html`，2D 混沌映射的密度渲染（一次成形）
-- **湍流** — `turbulence.html`，fBm 域扭曲 / 卷曲流，真正的流体/大理石/墨散质感
+- **湍流** — `turbulence.html`，fBm 域扭曲 / 卷曲流，真正的流体/大理石/墨散质感（"形似"的假流体）
+- **流体** — `fluid.html`，Stable Fluids 真解不可压缩 Navier-Stokes，鼠标搅动产生真实涡旋（"真实"的流体）
 
 ---
 
@@ -139,3 +140,23 @@ for f in *.JPG; do sips -Z 800 --setProperty formatOptions 70 "$f" --out "previe
 参数:层数(octaves)、扭曲强度、缩放、细节增益(gain)、流速(动画)、对比;5 种调色板(水墨/青绿山水/熔岩/深海/霞光);「换形态」随机种子、暂停流动、保存 PNG。
 
 参考:[IQ · domain warping](https://iquilezles.org/articles/warp/) · [IQ · fBm](https://iquilezles.org/articles/fbm/) · [The Book of Shaders ch.13](https://thebookofshaders.com/13/) · [GM Shaders · Turbulence](https://mini.gmshaders.com/p/turbulence)
+
+---
+
+## fluid.html — Stable Fluids（真流体，Navier-Stokes）
+
+浏览器直接打开。**这是真流体**,不是噪声"形似"——参照 [Karl Sims 的 fluid-flow](https://www.karlsims.com/fluid-flow.html),用 Jos Stam 的 Stable Fluids 方法在 GPU 上求解不可压缩 Navier-Stokes。
+
+**每帧的 pass**(WebGL2 多缓冲 ping-pong):
+1. 涡量(curl)→ 涡量强化(vorticity confinement,让小涡不被数值耗散抹平)
+2. 散度(divergence)
+3. 压力泊松方程 Jacobi 迭代(~30 次)
+4. 减压力梯度 → 速度场变无散度(不可压缩)
+5. 半拉格朗日平流(advect)速度和染料
+
+**玩法**:
+- **鼠标按住拖动搅动**——产生真实的涡旋脱落、卷须、混合
+- 参数:压力迭代数、涡旋强化、速度/染料耗散、力度、笔刷半径
+- 自动喷射(空闲时循环喷彩色墨水)、泼一团、显示染料/速度场、高亮、保存 PNG
+
+**和"湍流"标签的对照**:湍流是 fBm 噪声凑出的"形似"(快、美、静态);流体是真解方程的"真实"(有涡量、质量守恒、鼠标可搅)。把两者并排,正是"形似 vs 真实"的活教材。

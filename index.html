@@ -47,7 +47,7 @@
   #modebar .tab:hover { color: var(--text); }
   #modebar .tab.on { background: #23282f; color: #fff; border-color: var(--line); }
   #fractalView { flex: 1; display: flex; min-height: 0; min-width: 0; }
-  #gsView, #attrView, #turbView { flex: 1; border: none; width: 100%; display: none; background: var(--bg); }
+  #gsView, #attrView, #turbView, #fluidView { flex: 1; border: none; width: 100%; display: none; background: var(--bg); }
 
   /* ---------- 左侧文件树 ---------- */
   #tree {
@@ -289,6 +289,7 @@
   <button class="tab" data-mode="gs">反应扩散</button>
   <button class="tab" data-mode="attr">奇怪吸引子</button>
   <button class="tab" data-mode="turb">湍流</button>
+  <button class="tab" data-mode="fluid">流体</button>
 </div>
 
 <div id="fractalView">
@@ -388,6 +389,7 @@
 <iframe id="gsView" title="Gray-Scott 反应扩散"></iframe>
 <iframe id="attrView" title="奇怪吸引子"></iframe>
 <iframe id="turbView" title="湍流分形"></iframe>
+<iframe id="fluidView" title="Stable Fluids 流体"></iframe>
 
 <script src="presets.js"></script>
 <script>
@@ -1502,8 +1504,9 @@ buildTree('');
   const views = { fractal: document.getElementById('fractalView'),
                   gs: document.getElementById('gsView'),
                   attr: document.getElementById('attrView'),
-                  turb: document.getElementById('turbView') };
-  const srcs = { gs: 'gray-scott.html', attr: 'attractors.html', turb: 'turbulence.html' };
+                  turb: document.getElementById('turbView'),
+                  fluid: document.getElementById('fluidView') };
+  const srcs = { gs: 'gray-scott.html', attr: 'attractors.html', turb: 'turbulence.html', fluid: 'fluid.html' };
   const loaded = {};
   function setMode(m) {
     document.querySelectorAll('#modebar .tab').forEach(t => t.classList.toggle('on', t.dataset.mode === m));
