@@ -822,6 +822,20 @@ cv.addEventListener('wheel', e => {
   render();
 }, { passive: false });
 
+// 键盘导航：↑/↓ 在左侧列表中切换文件（搜索框中也可用；滑块/下拉框聚焦时不劫持）
+window.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && ae.type !== 'text'))) return;
+  const vis = [...document.querySelectorAll('.file')].filter(el => el.offsetParent !== null);
+  if (!vis.length) return;
+  let i = vis.indexOf(activeEl);
+  i = e.key === 'ArrowDown' ? Math.min(i + 1, vis.length - 1) : Math.max(i - 1, 0);
+  if (vis[i] !== activeEl) vis[i].click();
+  vis[i].scrollIntoView({ block: 'nearest' });
+  e.preventDefault();
+});
+
 // 拖放
 const hint = $('drophint');
 let dragDepth = 0;
