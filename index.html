@@ -1127,13 +1127,21 @@ function syncUI() {
 }
 $('mapmode').addEventListener('change', e => { S.mapmode = parseInt(e.target.value); render(); });
 
+// 扫描当前公式文本，只保留实际用到的参数（没用到的滑块自动去除）
+function usedParams() {
+  const text = $('formula').value.toLowerCase();
+  const all = ['p1r','p1i','p2r','p2i','p3r','p3i','p4r','p4i','cr','ci'];
+  const used = all.filter(k => new RegExp('\\b' + k + '\\b').test(text));
+  return used.length ? used : all;   // 兜底：解析不到就全显示
+}
+
 function buildParamSliders() {
   const box = $('params');
   box.innerHTML = '';
   const R = S.paramRange;
   const dp = R < 0.05 ? 5 : R < 0.5 ? 4 : 3;          // 小数位随范围变细
   const step = Math.max(0.00001, R / 1000);
-  const keys = Object.keys(S.params).concat(['cr', 'ci']);
+  const keys = usedParams();
   for (const k of keys) {
     const get = () => k === 'cr' ? S.cval[0] : k === 'ci' ? S.cval[1] : S.params[k];
     const set = v => { if (k === 'cr') S.cval[0] = v; else if (k === 'ci') S.cval[1] = v; else S.params[k] = v; };
@@ -1169,6 +1177,7 @@ function applyFormula(silent) {
   try {
     compile('', indent(text));
     $('status').textContent = '✓ 公式已应用';
+    buildParamSliders();   // 公式变了，按新公式用到的参数重建滑块
     render();
   } catch (e) {
     if (!silent) $('status').textContent = '⚠ 编译失败: ' + String(e.message).slice(0, 200);
