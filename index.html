@@ -228,6 +228,7 @@
     <div class="row"><label>逃逸半径²</label><input type="range" id="bailout" min="4" max="1000" step="1"><span class="val" id="bailout_v"></span></div>
     <div class="btns">
       <button id="resetview">复位视图</button>
+      <button id="resetall">全部重置</button>
       <button id="savepng">保存 PNG</button>
       <label class="chk"><input type="checkbox" id="showref"> 对照图</label>
     </div>
@@ -496,6 +497,7 @@ const S = {
 };
 
 function loadFRS(text, name) {
+  S.lastFRS = { text, name };
   const sec = parseFRS(text);
   const fr = sec['fractal'] || {};
   const dr = sec['drawsize'] || {};
@@ -784,6 +786,9 @@ $('resetview').addEventListener('click', () => {
     S.rot = S.home.rot;
     syncUI(); render();
   }
+});
+$('resetall').addEventListener('click', () => {
+  if (S.lastFRS) loadFRS(S.lastFRS.text, S.lastFRS.name);
 });
 $('savepng').addEventListener('click', () => {
   const a = document.createElement('a');
