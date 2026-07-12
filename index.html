@@ -726,6 +726,7 @@ function buildTree(filter) {
       el.dataset.folder = grp.folder;
       el.dataset.name = f.name;
       el.addEventListener('click', () => {
+        navMode = 'files';
         if (activeEl) activeEl.classList.remove('active');
         activeEl = el;
         el.classList.add('active');
@@ -737,6 +738,7 @@ function buildTree(filter) {
   });
 }
 document.getElementById('search').addEventListener('input', e => buildTree(e.target.value.trim().toLowerCase()));
+document.getElementById('search').addEventListener('focus', () => { navMode = 'files'; });
 
 // ======================= 渐变色带选择 =======================
 function gradientCSS(nodes) {
@@ -790,7 +792,7 @@ let frsSwatch = null;
     el.title = label;
     if (i === 0) { el.textContent = '原作'; frsSwatch = el; }
     else el.style.background = gradientCSS(nodes);
-    el.addEventListener('click', () => applyPalette(i === 0 ? S.frsNodes : nodes, 'preset:' + i));
+    el.addEventListener('click', () => { navMode = 'gradient'; applyPalette(i === 0 ? S.frsNodes : nodes, 'preset:' + i); });
     box.appendChild(el);
   });
 }
@@ -821,7 +823,7 @@ const WORK_PALS = [];
     t.className = 't';
     t.textContent = wp.label;
     item.append(b, t);
-    item.addEventListener('click', () => { applyPalette(wp.nodes, wp.key); closeDD(); });
+    item.addEventListener('click', () => { navMode = 'gradient'; applyPalette(wp.nodes, wp.key); closeDD(); });
     listBox.appendChild(item);
   });
 
@@ -830,6 +832,7 @@ const WORK_PALS = [];
   const panel = document.getElementById('workdd_panel');
   const search = document.getElementById('workdd_search');
   function openDD() {
+    navMode = 'gradient';
     panel.classList.add('open');
     search.value = '';
     filterDD('');
@@ -1124,15 +1127,39 @@ cv.addEventListener('wheel', e => {
   render();
 }, { passive: false });
 
-// 键盘导航：↑/↓ 在左侧列表中切换文件（搜索框中也可用；滑块/下拉框聚焦时不劫持）
+// ↑/↓ 换色带：面板开时在过滤后的作品项间走（保持打开）；面板关时在 预设+作品 全序列走
+function stepGradient(dir) {
+  const listBox = document.getElementById('workdd_list');
+  const panel = document.getElementById('workdd_panel');
+  if (panel && panel.classList.contains('open')) {
+    const vis = [...listBox.children].filter(it => it.style.display !== 'none');
+    if (!vis.length) return;
+    let idx = vis.findIndex(it => it.classList.contains('sel'));
+    idx = (idx < 0) ? (dir > 0 ? 0 : vis.length - 1) : Math.max(0, Math.min(vis.length - 1, idx + dir));
+    const wp = WORK_PALS[+vis[idx].dataset.i];
+    applyPalette(wp.nodes, wp.key);          // 不关闭面板，可连续浏览
+    vis[idx].scrollIntoView({ block: 'nearest' });
+  } else {
+    const seq = PAL_LIB.map((p, i) => ({ key: 'preset:' + i, nodes: i === 0 ? S.frsNodes : p[1] }))
+      .concat(WORK_PALS.map(wp => ({ key: wp.key, nodes: wp.nodes })));
+    let idx = seq.findIndex(s => s.key === S.palSelKey);
+    idx = (idx < 0) ? (dir > 0 ? 0 : seq.length - 1) : Math.max(0, Math.min(seq.length - 1, idx + dir));
+    applyPalette(seq[idx].nodes, seq[idx].key);
+  }
+}
+
+// 键盘导航：↑/↓ 作用对象跟随最近交互区域（navMode），文件树 or 色带
+let navMode = 'files';   // 'files' | 'gradient'
 window.addEventListener('keydown', e => {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   const ae = document.activeElement;
-  if (ae && (ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && ae.type !== 'text'))) return;
+  if (ae && (ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && ae.type !== 'text' && ae.id !== 'workdd_search'))) return;
+  const dir = e.key === 'ArrowDown' ? 1 : -1;
+  if (navMode === 'gradient') { stepGradient(dir); e.preventDefault(); return; }
   const vis = [...document.querySelectorAll('.file')].filter(el => el.offsetParent !== null);
   if (!vis.length) return;
   let i = vis.indexOf(activeEl);
-  i = e.key === 'ArrowDown' ? Math.min(i + 1, vis.length - 1) : Math.max(i - 1, 0);
+  i = dir > 0 ? Math.min(i + 1, vis.length - 1) : Math.max(i - 1, 0);
   if (vis[i] !== activeEl) vis[i].click();
   vis[i].scrollIntoView({ block: 'nearest' });
   e.preventDefault();
