@@ -151,6 +151,24 @@
   }
   button:hover { border-color: var(--accent); }
   #palbar { height: 16px; border-radius: 3px; border: 1px solid var(--line); margin-bottom: 8px; cursor: copy; }
+  .swgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 6px; }
+  .swgrid.tall { max-height: 116px; overflow-y: auto; grid-template-columns: repeat(4, 1fr); padding-right: 2px; }
+  .swatch {
+    height: 16px;
+    border-radius: 3px;
+    border: 1px solid var(--line);
+    cursor: pointer;
+    font-size: 9px;
+    color: #fff;
+    text-shadow: 0 1px 2px #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .swatch:hover { border-color: #6a7280; }
+  .swatch.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .swlabel { color: var(--dim); font-size: 11px; margin: 6px 0 4px; }
   .stop { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .stop input[type=color] { width: 30px; height: 22px; border: none; background: none; padding: 0; cursor: pointer; }
   .stop input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
@@ -202,10 +220,9 @@
   <div class="sec">
     <b>渐变</b>
     <div id="palbar" title="点击可在此位置添加节点"></div>
-    <div class="row">
-      <label>预设</label>
-      <select id="palpreset" style="flex:1"></select>
-    </div>
+    <div id="pallib" class="swgrid"></div>
+    <div class="swlabel">作品色带（<span id="worklib_n">0</span> 种，点击应用）</div>
+    <div id="worklib" class="swgrid tall"></div>
     <div id="stops"></div>
     <div class="btns">
       <button id="addstop">＋节点</button>
@@ -556,7 +573,10 @@ function loadFRS(text, name) {
   if (!pal.exact) notes.push('调色板为近似三角波');
   S.palNodes = pal.nodes.map(n => ({...n}));
   S.frsNodes = pal.nodes.map(n => ({...n}));
-  document.getElementById('palpreset').value = '0';
+  if (frsSwatch) {
+    frsSwatch.style.background = gradientCSS(S.frsNodes);
+    selectSwatch(frsSwatch);
+  }
 
   try {
     compile('', indent(tf.text));
@@ -660,22 +680,63 @@ function buildTree(filter) {
 }
 document.getElementById('search').addEventListener('input', e => buildTree(e.target.value.trim().toLowerCase()));
 
-// ======================= 渐变控件 =======================
-const palSel = document.getElementById('palpreset');
-PAL_LIB.forEach(([label], i) => {
-  const o = document.createElement('option');
-  o.value = i;
-  o.textContent = label;
-  palSel.appendChild(o);
-});
-palSel.addEventListener('change', () => {
-  const i = parseInt(palSel.value);
-  const nodes = i === 0 ? S.frsNodes : PAL_LIB[i][1];
-  if (nodes) S.palNodes = nodes.map(n => ({...n}));
-  uploadPalette();
-  buildStopEditor();
-  render();
-});
+// ======================= 渐变色带选择 =======================
+function gradientCSS(nodes) {
+  const data = nodesToData(nodes);
+  let stops = [];
+  for (let i = 0; i < 360; i += 12) stops.push(`rgb(${data[i*4]},${data[i*4+1]},${data[i*4+2]}) ${(i/3.6).toFixed(1)}%`);
+  return `linear-gradient(90deg, ${stops.join(',')})`;
+}
+function selectSwatch(el) {
+  document.querySelectorAll('.swatch.sel').forEach(s => s.classList.remove('sel'));
+  if (el) el.classList.add('sel');
+}
+function makeSwatch(title, getNodes) {
+  const el = document.createElement('div');
+  el.className = 'swatch';
+  el.title = title;
+  el.addEventListener('click', () => {
+    const ns = getNodes();
+    if (!ns || ns.length < 2) return;
+    S.palNodes = ns.map(n => ({...n}));
+    uploadPalette();
+    buildStopEditor();
+    render();
+    selectSwatch(el);
+  });
+  return el;
+}
+
+// 精选预设（首格 = 当前作品原作色带）
+let frsSwatch = null;
+{
+  const box = document.getElementById('pallib');
+  PAL_LIB.forEach(([label, nodes], i) => {
+    const el = makeSwatch(label, () => i === 0 ? S.frsNodes : nodes);
+    if (i === 0) { el.textContent = '原作'; frsSwatch = el; }
+    else el.style.background = gradientCSS(nodes);
+    box.appendChild(el);
+  });
+}
+
+// 作品色带库：从全部 FRS 提取 UF 调色板并去重
+{
+  const box = document.getElementById('worklib');
+  const seen = new Set();
+  let n = 0;
+  for (const g of PRESETS) for (const f of g.files) {
+    const pal = paletteFromFRS(parseFRS(f.frs));
+    if (!pal.exact) continue;
+    const sig = pal.nodes.map(nd => `${nd.x},${nd.r},${nd.g},${nd.b}`).join(';');
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    const el = makeSwatch(`${g.folder}/${f.name}`, () => pal.nodes);
+    el.style.background = gradientCSS(pal.nodes);
+    box.appendChild(el);
+    n++;
+  }
+  document.getElementById('worklib_n').textContent = n;
+}
 
 const hex = n => '#' + [n.r, n.g, n.b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
 
@@ -733,7 +794,7 @@ document.getElementById('randpal').addEventListener('click', () => {
     nodes.push({ x: Math.floor(i * 360 / k), r, g, b });
   }
   S.palNodes = nodes;
-  palSel.value = '';
+  selectSwatch(null);
   uploadPalette(); buildStopEditor(); render();
 });
 function hsl2rgb(h, s, l) {
