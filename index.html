@@ -76,10 +76,18 @@
   .t1 { background: #e5a13a; }
   .t2 { background: #565c66; }
   .tsaved { background: #e5c13a; }
-  .file.saved { display: flex; align-items: center; gap: 4px; }
+  .file.saved { display: flex; align-items: center; gap: 4px; cursor: grab; }
   .file.saved .fn { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .file.saved.dragging { opacity: .4; }
+  .fold.dragover { background: #2a3f55; box-shadow: inset 0 0 0 1px var(--accent); }
+  .savedhint { padding: 3px 10px 3px 26px; color: var(--dim); font-size: 11px; font-style: italic; }
   .delsaved { flex: none; background: none; border: none; color: var(--dim); cursor: pointer; padding: 0 4px; font-size: 14px; line-height: 1; }
   .delsaved:hover { color: #ff6b6b; }
+  /* 顶部操作工具栏 */
+  #toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+  #toolbar button { flex: 0 0 auto; }
+  #toolbar #save { background: #2c4a63; border-color: #3a6488; }
+  #toolbar #save:hover { border-color: var(--accent); }
   #legend { padding: 6px 12px; border-top: 1px solid var(--line); color: var(--dim); font-size: 10.5px; line-height: 1.9; }
 
   /* ---------- 中间画布 ---------- */
@@ -267,6 +275,13 @@
 </div>
 
 <div id="panel">
+  <div id="toolbar">
+    <button id="save" title="更新当前保存的作品">保存</button>
+    <button id="saveas">另存为</button>
+    <button id="savepng">保存 PNG</button>
+    <button id="revertformula" title="还原到 FRS 原始状态">还原</button>
+    <button id="resetview">复位视图</button>
+  </div>
   <div class="sec">
     <b>渐变</b>
     <div id="palbar" title="点击可在此位置添加节点"></div>
@@ -308,9 +323,6 @@
     <div class="row"><label>迭代上限</label><input type="range" id="maxiter" min="20" max="1500" step="10"><span class="val" id="maxiter_v"></span></div>
     <div class="row"><label>逃逸半径²</label><input type="range" id="bailout" min="4" max="1000" step="1"><span class="val" id="bailout_v"></span></div>
     <div class="btns">
-      <button id="resetview">复位视图</button>
-      <button id="saveas">另存为</button>
-      <button id="savepng">保存 PNG</button>
       <label class="chk"><input type="checkbox" id="showref"> 对照图</label>
     </div>
   </div>
@@ -325,7 +337,6 @@
     <textarea id="formula" spellcheck="false"></textarea>
     <div class="btns">
       <button id="applyformula">应用 ⌘⏎</button>
-      <button id="revertformula">还原</button>
     </div>
     <div id="status"></div>
   </div>
@@ -596,6 +607,8 @@ const S = {
 
 function loadFRS(text, name) {
   S.lastFRS = { text, name };
+  currentSavedId = null;   // 载入内置/外部 FRS 即脱离已保存快照；applySession 会再设回
+  if ((name || '').includes('/')) currentWorkFolder = name.split('/')[0];   // 内置作品→推断归属文件夹
   const sec = parseFRS(text);
   const fr = sec['fractal'] || {};
   const dr = sec['drawsize'] || {};
@@ -706,27 +719,83 @@ let activeEl = null;
 
 // ======================= 我的作品（另存为的快照，localStorage） =======================
 const SAVED_KEY = 'fractal.saved.v1';
+let currentWorkFolder = '';   // 当前作品所属文件夹（另存默认归属到这里）
+let currentSavedId = null;    // 当前加载的是哪个快照（「保存」更新它；null=内置作品）
 function loadSaved() {
   try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch (e) { return []; }
 }
 function writeSaved(arr) {
   try { localStorage.setItem(SAVED_KEY, JSON.stringify(arr)); } catch (e) {}
 }
+// 把快照移动到某文件夹（''=未分类，回到"我的作品"顶部分组）
+function moveSaved(id, folder) {
+  const arr = loadSaved();
+  const it = arr.find(x => x.id === id);
+  if (it && it.folder !== folder) { it.folder = folder; writeSaved(arr); buildTree(currentFilter); }
+}
+// 让文件夹标题能接收快照拖入
+function makeDropTarget(fd, folder) {
+  fd.addEventListener('dragover', e => {
+    if ([...e.dataTransfer.types].includes('text/saved-id')) { e.preventDefault(); fd.classList.add('dragover'); }
+  });
+  fd.addEventListener('dragleave', () => fd.classList.remove('dragover'));
+  fd.addEventListener('drop', e => {
+    const id = e.dataTransfer.getData('text/saved-id');
+    if (!id) return;
+    e.preventDefault();
+    fd.classList.remove('dragover');
+    moveSaved(id, folder);
+  });
+}
+// 创建一个"我的作品"快照项（点击加载 / 删除 / 拖拽改归属文件夹）
+function makeSavedItem(s) {
+  const el = document.createElement('div');
+  el.className = 'file saved';
+  el.dataset.savedId = s.id;
+  el.draggable = true;
+  el.innerHTML = `<span class="dot tsaved"></span><span class="fn"></span><button class="delsaved" title="删除">×</button>`;
+  el.querySelector('.fn').textContent = s.name;
+  el.addEventListener('click', e => {
+    if (e.target.closest('.delsaved')) return;
+    navMode = 'files';
+    currentWorkFolder = s.folder || '';
+    if (activeEl) activeEl.classList.remove('active');
+    activeEl = el;
+    el.classList.add('active');
+    applySession(s);
+  });
+  el.querySelector('.delsaved').addEventListener('click', e => {
+    e.stopPropagation();
+    writeSaved(loadSaved().filter(x => x.id !== s.id));
+    buildTree(currentFilter);
+  });
+  el.addEventListener('dragstart', e => {
+    e.dataTransfer.setData('text/saved-id', s.id);
+    e.dataTransfer.effectAllowed = 'move';
+    el.classList.add('dragging');
+  });
+  el.addEventListener('dragend', () => el.classList.remove('dragging'));
+  return el;
+}
 
 let currentFilter = '';
 function buildTree(filter) {
   currentFilter = filter || '';
   listEl.innerHTML = '';
-  renderSavedGroup(currentFilter);
-  PRESETS.forEach((grp, gi) => {
+  const saved = loadSaved();
+  const match = s => !filter || (s.name || '').toLowerCase().includes(filter);
+  // 顶部：未分类快照（有任何快照时始终显示，便于拖回取消归类）
+  renderSavedGroup(saved.filter(s => !s.folder && match(s)), !filter && saved.length > 0);
+  PRESETS.forEach((grp) => {
     const files = filter
       ? grp.files.filter(f => f.name.toLowerCase().includes(filter) || grp.folder.toLowerCase().includes(filter))
       : grp.files;
-    if (!files.length) return;
+    const folderSaved = saved.filter(s => s.folder === grp.folder && match(s));
+    if (!files.length && !folderSaved.length) return;
     const fd = document.createElement('div');
     fd.className = 'fold';
-    const open = !!filter || grp.folder === '133 水墨';
-    fd.innerHTML = `<span class="arr">${open ? '▾' : '▸'}</span>${grp.folder} <span class="n">(${files.length})</span>`;
+    const open = !!filter || grp.folder === '133 水墨' || folderSaved.length > 0;
+    fd.innerHTML = `<span class="arr">${open ? '▾' : '▸'}</span>${grp.folder} <span class="n">(${files.length + folderSaved.length})</span>`;
     listEl.appendChild(fd);
     const box = document.createElement('div');
     box.style.display = open ? '' : 'none';
@@ -736,6 +805,8 @@ function buildTree(filter) {
       box.style.display = show ? '' : 'none';
       fd.querySelector('.arr').textContent = show ? '▾' : '▸';
     });
+    makeDropTarget(fd, grp.folder);
+    folderSaved.forEach(s => box.appendChild(makeSavedItem(s)));   // ★ 快照排在内置文件前
     files.forEach(f => {
       const el = document.createElement('div');
       el.className = 'file';
@@ -744,6 +815,7 @@ function buildTree(filter) {
       el.dataset.name = f.name;
       el.addEventListener('click', () => {
         navMode = 'files';
+        currentWorkFolder = grp.folder;
         if (activeEl) activeEl.classList.remove('active');
         activeEl = el;
         el.classList.add('active');
@@ -754,11 +826,9 @@ function buildTree(filter) {
     });
   });
 }
-// 渲染树顶"我的作品"分组
-function renderSavedGroup(filter) {
-  const arr = loadSaved();
-  const items = filter ? arr.filter(s => (s.name || '').toLowerCase().includes(filter)) : arr;
-  if (!items.length) return;
+// 渲染树顶"我的作品（未分类）"分组
+function renderSavedGroup(items, alwaysShow) {
+  if (!items.length && !alwaysShow) return;
   const fd = document.createElement('div');
   fd.className = 'fold';
   fd.innerHTML = `<span class="arr">▾</span>★ 我的作品 <span class="n">(${items.length})</span>`;
@@ -770,27 +840,14 @@ function renderSavedGroup(filter) {
     box.style.display = show ? '' : 'none';
     fd.querySelector('.arr').textContent = show ? '▾' : '▸';
   });
-  items.forEach(s => {
-    const el = document.createElement('div');
-    el.className = 'file saved';
-    el.dataset.savedId = s.id;
-    el.innerHTML = `<span class="dot tsaved"></span><span class="fn"></span><button class="delsaved" title="删除">×</button>`;
-    el.querySelector('.fn').textContent = s.name;
-    el.addEventListener('click', e => {
-      if (e.target.closest('.delsaved')) return;
-      navMode = 'files';
-      if (activeEl) activeEl.classList.remove('active');
-      activeEl = el;
-      el.classList.add('active');
-      applySession(s);
-    });
-    el.querySelector('.delsaved').addEventListener('click', e => {
-      e.stopPropagation();
-      writeSaved(loadSaved().filter(x => x.id !== s.id));
-      buildTree(currentFilter);
-    });
-    box.appendChild(el);
-  });
+  makeDropTarget(fd, '');   // 拖到这里 = 变未分类
+  if (items.length) items.forEach(s => box.appendChild(makeSavedItem(s)));
+  else {
+    const hint = document.createElement('div');
+    hint.className = 'savedhint';
+    hint.textContent = '（拖作品到此可取消归类）';
+    box.appendChild(hint);
+  }
 }
 
 document.getElementById('search').addEventListener('input', e => buildTree(e.target.value.trim().toLowerCase()));
@@ -1067,9 +1124,11 @@ $('formula').addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); applyFormula(false); }
 });
 $('applyformula').addEventListener('click', () => applyFormula(false));
-// 还原：把当前作品的公式、渐变、参数、视图等一切设置恢复到 FRS 原始状态
+// 还原：正在编辑某快照时→还原到该快照的保存点；内置作品→还原到 FRS 原始状态
 $('revertformula').addEventListener('click', () => {
-  if (S.lastFRS) loadFRS(S.lastFRS.text, S.lastFRS.name);
+  const it = currentSavedId ? loadSaved().find(x => x.id === currentSavedId) : null;
+  if (it) { applySession(it); highlightSaved(it.id); }
+  else if (S.lastFRS) loadFRS(S.lastFRS.text, S.lastFRS.name);
 });
 
 // ======================= 会话记忆（localStorage） =======================
@@ -1087,7 +1146,8 @@ function currentOver() {
 }
 // 当前作品完整快照（原始 FRS + 覆盖状态），自包含可重现
 function snapshot() {
-  return { frs: S.lastFRS.text, name: S.lastFRS.name, over: currentOver() };
+  return { frs: S.lastFRS.text, name: S.lastFRS.name, over: currentOver(),
+           workFolder: currentWorkFolder, savedId: currentSavedId };
 }
 // 把覆盖状态应用到 S 并刷新 UI
 function applyOver(o) {
@@ -1118,8 +1178,11 @@ function applyOver(o) {
 // 加载一个快照（拖入 JSON / 点击"我的作品"）
 function applySession(saved) {
   if (!saved || !saved.frs) return false;
-  loadFRS(saved.frs, saved.name);
+  loadFRS(saved.frs, saved.name);   // 会把 currentSavedId 清空
   applyOver(saved.over);
+  currentSavedId = saved.id || saved.savedId || null;   // 指回被加载的快照
+  if (saved.folder !== undefined) currentWorkFolder = saved.folder || '';
+  else if (saved.workFolder !== undefined) currentWorkFolder = saved.workFolder || '';
   flushSession();
   return true;
 }
@@ -1146,7 +1209,15 @@ function restoreSession() {
   if (!saved || !saved.frs) return false;
   loadFRS(saved.frs, saved.name);
   applyOver(saved.over || {});
-  // 高亮并展开文件树对应项
+  currentWorkFolder = saved.workFolder !== undefined ? (saved.workFolder || '')
+    : ((saved.name || '').includes('/') ? saved.name.split('/')[0] : '');
+  currentSavedId = saved.savedId || null;
+  // 若恢复的是已保存快照，高亮它
+  if (currentSavedId) {
+    const sv = listEl.querySelector(`.file.saved[data-saved-id="${currentSavedId}"]`);
+    if (sv) { sv.classList.add('active'); activeEl = sv; sv.scrollIntoView({ block: 'center' }); return true; }
+  }
+  // 否则高亮并展开文件树对应项
   const parts = (saved.name || '').split('/');
   const el = [...document.querySelectorAll('.file')].find(
     el => el.dataset.name === parts[parts.length - 1] && (parts.length < 2 || el.dataset.folder === parts[0]));
@@ -1171,31 +1242,66 @@ $('savepng').addEventListener('click', () => {
   a.click();
 });
 
-// 另存为：把当前创作（公式+渐变+参数+视图）存入"我的作品"并导出自包含 .json
+// 展开并高亮某个快照项
+function highlightSaved(id) {
+  const el = listEl.querySelector(`.file.saved[data-saved-id="${id}"]`);
+  if (!el) return;
+  const box = el.parentElement;
+  if (box.style.display === 'none') {
+    box.style.display = '';
+    const arr = box.previousElementSibling && box.previousElementSibling.querySelector('.arr');
+    if (arr) arr.textContent = '▾';
+  }
+  if (activeEl) activeEl.classList.remove('active');
+  activeEl = el;
+  el.classList.add('active');
+  el.scrollIntoView({ block: 'nearest' });
+}
+function downloadSnapshot(item) {
+  const blob = new Blob([JSON.stringify(item, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.download = item.name.replace(/[\/\\:*?"<>|]/g, '_') + '.fractal.json';
+  a.href = URL.createObjectURL(blob);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// 另存为：新建一个快照，默认归属到当前作品所在文件夹，并导出 .json
 let savedSeq = 0;
-$('saveas').addEventListener('click', () => {
+function doSaveAs() {
   if (!S.lastFRS) return;
   const base = (S.lastFRS.name || 'fractal').split('/').pop().replace(/\.frs$/i, '');
   const name = prompt('另存为（作品名）：', base + ' 副本');
   if (name === null) return;
   const nm = name.trim() || base + ' 副本';
   const snap = snapshot();
-  const item = { id: 'sv' + Date.now() + '_' + (savedSeq++), name: nm, ts: new Date().toISOString(), frs: snap.frs, over: snap.over };
+  const item = { id: 'sv' + Date.now() + '_' + (savedSeq++), name: nm, folder: currentWorkFolder,
+                 ts: new Date().toISOString(), frs: snap.frs, over: snap.over };
   const arr = loadSaved();
   arr.unshift(item);
   writeSaved(arr);
+  currentSavedId = item.id;
   buildTree(currentFilter);
-  // 高亮新项
-  const el = listEl.querySelector(`.file.saved[data-saved-id="${item.id}"]`);
-  if (el) { if (activeEl) activeEl.classList.remove('active'); activeEl = el; el.classList.add('active'); }
-  // 导出文件
-  const blob = new Blob([JSON.stringify(item, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.download = nm.replace(/[\/\\:*?"<>|]/g, '_') + '.fractal.json';
-  a.href = URL.createObjectURL(blob);
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  $('status').textContent = '✓ 已另存为「' + nm + '」';
+  highlightSaved(item.id);
+  downloadSnapshot(item);
+  const where = currentWorkFolder ? '「' + currentWorkFolder + '」' : '「我的作品」';
+  $('status').textContent = '✓ 已另存为「' + nm + '」到 ' + where;
+}
+$('saveas').addEventListener('click', doSaveAs);
+
+// 保存：更新当前正在编辑的快照（覆盖）；若当前不是快照（内置作品），则转为另存为
+$('save').addEventListener('click', () => {
+  const arr = loadSaved();
+  const it = currentSavedId ? arr.find(x => x.id === currentSavedId) : null;
+  if (!it) { doSaveAs(); return; }
+  const snap = snapshot();
+  it.frs = snap.frs;
+  it.over = snap.over;
+  it.ts = new Date().toISOString();
+  writeSaved(arr);
+  buildTree(currentFilter);
+  highlightSaved(it.id);
+  $('status').textContent = '✓ 已保存「' + it.name + '」';
 });
 $('showref').addEventListener('change', e => {
   const ref = $('ref');
