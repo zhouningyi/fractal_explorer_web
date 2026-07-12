@@ -20,8 +20,34 @@
     color: var(--text);
     font: 13px/1.5 "SF Pro", "PingFang SC", "Microsoft YaHei", sans-serif;
     display: flex;
+    flex-direction: column;
     overflow: hidden;
   }
+  /* 顶部模式切换 */
+  #modebar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 34px;
+    padding: 0 10px;
+    background: #101216;
+    border-bottom: 1px solid var(--line);
+  }
+  #modebar .brand { font-size: 12px; font-weight: 600; color: var(--dim); margin-right: 8px; }
+  #modebar .tab {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--dim);
+    border-radius: 5px;
+    padding: 3px 12px;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  #modebar .tab:hover { color: var(--text); }
+  #modebar .tab.on { background: #23282f; color: #fff; border-color: var(--line); }
+  #fractalView { flex: 1; display: flex; min-height: 0; min-width: 0; }
+  #gsView { flex: 1; border: none; width: 100%; display: none; background: var(--bg); }
 
   /* ---------- 左侧文件树 ---------- */
   #tree {
@@ -257,6 +283,14 @@
 </head>
 <body>
 
+<div id="modebar">
+  <span class="brand">数学的美学世界</span>
+  <button class="tab on" data-mode="fractal">分形浏览器</button>
+  <button class="tab" data-mode="gs">反应扩散</button>
+</div>
+
+<div id="fractalView">
+
 <div id="tree">
   <div class="head">
     <h1>数学的美学世界</h1>
@@ -346,6 +380,10 @@
     <div id="status"></div>
   </div>
 </div>
+
+</div><!-- /fractalView -->
+
+<iframe id="gsView" title="Gray-Scott 反应扩散"></iframe>
 
 <script src="presets.js"></script>
 <script>
@@ -1444,6 +1482,26 @@ buildTree('');
   } else if (PRESETS.length) {
     loadFRS(PRESETS[0].files[0].frs, PRESETS[0].files[0].name);
   }
+})();
+
+// ======================= 模式切换（分形 / 反应扩散） =======================
+(() => {
+  const gs = document.getElementById('gsView');
+  const fv = document.getElementById('fractalView');
+  let gsLoaded = false;
+  function setMode(m) {
+    document.querySelectorAll('#modebar .tab').forEach(t => t.classList.toggle('on', t.dataset.mode === m));
+    if (m === 'gs') {
+      if (!gsLoaded) { gs.src = 'gray-scott.html'; gsLoaded = true; }
+      fv.style.display = 'none';
+      gs.style.display = 'block';
+    } else {
+      gs.style.display = 'none';
+      fv.style.display = 'flex';
+      resize();   // 切回时容器尺寸曾为 0，重新适配画布
+    }
+  }
+  document.querySelectorAll('#modebar .tab').forEach(t => t.addEventListener('click', () => setMode(t.dataset.mode)));
 })();
 </script>
 </body>
