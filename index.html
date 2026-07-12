@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>水墨分形 · Fractal Explorer WebGL 复现</title>
+<style>
+  :root {
+    --bg: #14161a;
+    --panel: #1d2026;
+    --line: #2c3038;
+    --text: #d8dbe0;
+    --dim: #8a8f98;
+    --accent: #57b3ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.5 "SF Pro", "PingFang SC", "Microsoft YaHei", sans-serif;
+    display: flex;
+    overflow: hidden;
+  }
+  #stage {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    min-width: 0;
+  }
+  #cv {
+    max-width: 100%;
+    max-height: 100%;
+    box-shadow: 0 8px 40px rgba(0,0,0,.5);
+    cursor: grab;
+  }
+  #cv:active { cursor: grabbing; }
+  #ref {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    max-width: 38%;
+    max-height: 38%;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    display: none;
+    pointer-events: none;
+  }
+  #drophint {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(20,22,26,.8);
+    border: 2px dashed var(--accent);
+    font-size: 18px;
+    color: var(--accent);
+    z-index: 10;
+  }
+  #panel {
+    width: 300px;
+    flex: none;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+    padding: 14px 16px 40px;
+    overflow-y: auto;
+  }
+  h1 { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+  .sub { color: var(--dim); font-size: 11px; margin-bottom: 12px; }
+  .sec {
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+    margin-top: 12px;
+  }
+  .sec > b {
+    display: block;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--dim);
+    margin-bottom: 8px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .row label { width: 62px; flex: none; color: var(--dim); font-size: 12px; }
+  .row input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
+  .row .val {
+    width: 58px;
+    flex: none;
+    text-align: right;
+    font: 11px/1 ui-monospace, monospace;
+    color: var(--text);
+  }
+  select, button {
+    background: #262a31;
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  #palbar {
+    height: 14px;
+    border-radius: 3px;
+    border: 1px solid var(--line);
+    margin-bottom: 8px;
+  }
+  #formula {
+    font: 10px/1.6 ui-monospace, monospace;
+    color: #9fb8cc;
+    background: #16181d;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 8px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin-top: 6px;
+  }
+  #status { color: var(--dim); font-size: 11px; margin-top: 8px; min-height: 16px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv"></canvas>
+  <img id="ref" alt="参考图">
+  <div id="drophint">松开以载入 .FRS 参数 / 参考图片</div>
+</div>
+
+<div id="panel">
+  <h1>水墨分形</h1>
+  <div class="sub">Fractal Explorer .FRS → WebGL 实时渲染<br>拖入 .frs 载入参数，拖入 .jpg 作对照</div>
+
+  <div class="sec">
+    <b>调色板</b>
+    <div id="palbar"></div>
+    <div class="row"><label>密度</label><input type="range" id="density" min="1" max="150" step="0.1"><span class="val" id="density_v"></span></div>
+    <div class="row"><label>偏移</label><input type="range" id="offset" min="0" max="360" step="1"><span class="val" id="offset_v"></span></div>
+    <div class="row"><label>映射</label>
+      <select id="mapmode" style="flex:1">
+        <option value="0">线性 n·d</option>
+        <option value="1">平方根 √n·d</option>
+        <option value="2">对数 ln(n)·d</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="sec">
+    <b>视图</b>
+    <div class="row"><label>旋转</label><input type="range" id="rot" min="-180" max="180" step="0.5"><span class="val" id="rot_v"></span></div>
+    <div class="row"><label>迭代上限</label><input type="range" id="maxiter" min="20" max="1500" step="10"><span class="val" id="maxiter_v"></span></div>
+    <div class="row"><label>逃逸半径²</label><input type="range" id="bailout" min="4" max="1000" step="1"><span class="val" id="bailout_v"></span></div>
+    <div class="btns">
+      <button id="resetview">复位视图</button>
+      <button id="savepng">保存 PNG</button>
+      <label style="display:inline-flex;align-items:center;gap:4px;color:var(--dim)">
+        <input type="checkbox" id="showref"> 对照图
+      </label>
+    </div>
+  </div>
+
+  <div class="sec">
+    <b>公式参数</b>
+    <div id="params"></div>
+  </div>
+
+  <div class="sec">
+    <b>公式（FRS → GLSL）</b>
+    <div id="formula"></div>
+    <div id="status"></div>
+  </div>
+</div>
+
+<script>
+// ======================= 内置预设：133-14.FRS 原文 =======================
+const PRESET_FRS = `[DrawSize]
+X_Size=800
+Y_Size=533
+[Fractal]
+X_Coord=-2.1585089952402145
+Y_Coord=6.73708805515472746
+W_Coord=6.39149499113232086
+P1real=-0.119999997317790985
+P1imag=-0.300000011920928955
+P2real=0.209999993443489075
+P2imag=-2.20000004768371582
+P3real=-0.27000001072883606
+P3imag=2
+P4real=-0.689999997615814209
+P4imag=-0.300000011920928955
+PJreal=1
+PJimag=0.5
+Rotation_free=-84
+BailOut=400
+JulieSet=1
+MaxIter=350
+[UserFrm]
+StringCount=6
+Str0=var t: Double;
+Str1=Begin
+Str2=t:=x;
+Str3=x:=x-p1r*sin(y+P1i*cos(p1i*t+y)+ci)-p2r*sin(y+P2i*cos(p2i*t)+ci);
+Str4=y:=y-p3r*cos(t+P3i*sin(P3i*t*y)+Ci)-P4r*cos(t+P4i*cos(P4i*t)+Ci);
+Str5=End;
+[Colors]
+Palette type=99
+UFDensity=74.4199981689453125
+UFmappingMode=4
+InfinityRed=0
+InfinityGreen=0
+InfinityBlue=0
+[UF palette]
+Count=4
+Node0x=41
+Node0r=217
+Node0g=168
+Node0b=114
+Node1x=108
+Node1r=0
+Node1g=0
+Node1b=0
+Node2x=232
+Node2r=87
+Node2g=179
+Node2b=255
+Node3x=359
+Node3r=255
+Node3g=255
+Node3b=255
+`;
+
+// ======================= FRS 解析 =======================
+function parseFRS(text) {
+  const sections = {};
+  let cur = null;
+  for (let raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/ /g, ' ').trim();
+    if (!line) continue;
+    const m = line.match(/^\[(.+)\]$/);
+    if (m) { cur = m[1].toLowerCase(); sections[cur] = {}; continue; }
+    const eq = line.indexOf('=');
+    if (eq > 0 && cur) sections[cur][line.slice(0, eq).trim().toLowerCase()] = line.slice(eq + 1);
+  }
+  return sections;
+}
+
+function num(sec, key, dflt) {
+  const v = sec && sec[key];
+  const f = v === undefined ? NaN : parseFloat(v);
+  return Number.isFinite(f) ? f : dflt;
+}
+
+// Pascal 公式 → GLSL
+function translateFormula(uf) {
+  const count = parseInt(uf.stringcount || '0');
+  let src = [];
+  for (let i = 0; i < count; i++) src.push(uf['str' + i] || '');
+  src = src.join('\n').replace(/ /g, ' ');
+
+  const vars = new Set(['t']);
+  const vm = src.match(/var\s+([^:]+):/i);
+  if (vm) vm[1].split(',').forEach(v => { v = v.trim().toLowerCase(); if (v) vars.add(v); });
+
+  const bm = src.match(/begin([\s\S]*?)end/i);
+  let body = (bm ? bm[1] : src).toLowerCase()
+    .replace(/:=/g, '=')
+    .replace(/\bln\s*\(/g, 'log(')
+    .replace(/\barctan\s*\(/g, 'atan(')
+    .replace(/(?<![\w.])(\d+)(?![\w.])/g, '$1.0');  // 整数字面量 → float
+
+  const stmts = body.split(';').map(s => s.trim()).filter(Boolean).map(s => '    ' + s + ';');
+  const decls = [...vars].filter(v => !['x','y','cr','ci'].includes(v))
+    .map(v => '  float ' + v + ' = 0.0;').join('\n');
+  return { decls, code: stmts.join('\n'), pretty: stmts.map(s => s.trim()).join('\n') };
+}
+
+// ======================= 调色板（UF palette, 0..359 循环） =======================
+function buildPalette(sec) {
+  const n = parseInt((sec && sec.count) || '0');
+  let nodes = [];
+  for (let i = 0; i < n; i++) {
+    nodes.push({
+      x: num(sec, 'node' + i + 'x', 0),
+      r: num(sec, 'node' + i + 'r', 0),
+      g: num(sec, 'node' + i + 'g', 0),
+      b: num(sec, 'node' + i + 'b', 0),
+    });
+  }
+  if (!nodes.length) nodes = [{x:0,r:0,g:0,b:0},{x:180,r:255,g:255,b:255}];
+  nodes.sort((a, b) => a.x - b.x);
+
+  const N = 360;
+  const data = new Uint8Array(N * 4);
+  for (let i = 0; i < N; i++) {
+    // 找两侧节点（循环）
+    let a = nodes[nodes.length - 1], b = nodes[0], ax = a.x - N, bx = b.x;
+    for (let k = 0; k < nodes.length; k++) {
+      if (nodes[k].x <= i) { a = nodes[k]; ax = a.x; b = nodes[(k+1) % nodes.length]; bx = (k+1 < nodes.length) ? b.x : b.x + N; }
+    }
+    const f = (bx === ax) ? 0 : (i - ax) / (bx - ax);
+    data[i*4]   = Math.round(a.r + (b.r - a.r) * f);
+    data[i*4+1] = Math.round(a.g + (b.g - a.g) * f);
+    data[i*4+2] = Math.round(a.b + (b.b - a.b) * f);
+    data[i*4+3] = 255;
+  }
+  return data;
+}
+
+// ======================= WebGL =======================
+const cv = document.getElementById('cv');
+const gl = cv.getContext('webgl', { preserveDrawingBuffer: true });
+if (!gl) document.getElementById('status').textContent = '⚠ 此浏览器不支持 WebGL';
+
+const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+
+function fragSrc(decls, code) {
+  return `precision highp float;
+uniform vec2 u_res;
+uniform vec2 u_center;
+uniform float u_scale;
+uniform float u_rot;
+uniform float u_density;
+uniform float u_offset;
+uniform int u_mapmode;
+uniform float u_bailout;
+uniform float u_maxIter;
+uniform vec2 u_cval;
+uniform bool u_julia;
+uniform vec3 u_inside;
+uniform sampler2D u_pal;
+uniform float p1r, p1i, p2r, p2i, p3r, p3i, p4r, p4i;
+#define sqr(a) ((a)*(a))
+
+void main() {
+  vec2 d = (gl_FragCoord.xy / u_res - 0.5) * vec2(1.0, u_res.y / u_res.x) * u_scale;
+  float ca = cos(u_rot), sa = sin(u_rot);
+  vec2 p = vec2(ca*d.x - sa*d.y, sa*d.x + ca*d.y) + u_center;
+  float x = p.x, y = p.y;
+  float cr = u_julia ? u_cval.x : p.x;
+  float ci = u_julia ? u_cval.y : p.y;
+${decls}
+  float n = -1.0;
+  for (int i = 0; i < 2000; i++) {
+    if (float(i) >= u_maxIter) break;
+${code}
+    if (x*x + y*y > u_bailout) { n = float(i); break; }
+  }
+  vec3 col;
+  if (n < 0.0) col = u_inside;
+  else {
+    float v;
+    if (u_mapmode == 1) v = sqrt(n) * u_density;
+    else if (u_mapmode == 2) v = log(n + 1.0) * u_density;
+    else v = n * u_density;
+    col = texture2D(u_pal, vec2(mod(v + u_offset, 360.0) / 360.0, 0.5)).rgb;
+  }
+  gl_FragColor = vec4(col, 1.0);
+}`;
+}
+
+let prog = null, palTex = null;
+
+function compile(decls, code) {
+  const mk = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const p = gl.createProgram();
+  gl.attachShader(p, mk(gl.VERTEX_SHADER, VS));
+  gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fragSrc(decls, code)));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  if (prog) gl.deleteProgram(prog);
+  prog = p;
+  gl.useProgram(prog);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'a');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+}
+
+function uploadPalette(data) {
+  if (!palTex) palTex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, palTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 360, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  // 调色板预览条
+  let stops = [];
+  for (let i = 0; i < 360; i += 10) stops.push(`rgb(${data[i*4]},${data[i*4+1]},${data[i*4+2]}) ${(i/3.6).toFixed(1)}%`);
+  document.getElementById('palbar').style.background = `linear-gradient(90deg, ${stops.join(',')})`;
+}
+
+// ======================= 状态 =======================
+const S = {
+  center: [0, 0], scale: 4, rot: 0,
+  density: 74.42, offset: 0, mapmode: 0,
+  maxIter: 350, bailout: 400,
+  julia: true, cval: [1, 0.5],
+  inside: [0, 0, 0],
+  params: { p1r:0, p1i:0, p2r:0, p2i:0, p3r:0, p3i:0, p4r:0, p4i:0 },
+  aspect: 533 / 800,
+  home: null,   // 复位用
+};
+
+function loadFRS(text, name) {
+  const sec = parseFRS(text);
+  const fr = sec['fractal'] || {};
+  const dr = sec['drawsize'] || {};
+  const co = sec['colors'] || {};
+
+  const W = num(dr, 'x_size', 800), H = num(dr, 'y_size', 533);
+  S.aspect = H / W;
+  const w = num(fr, 'w_coord', 4);
+  const x0 = num(fr, 'x_coord', -2), y0 = num(fr, 'y_coord', 2);
+  S.scale = w;
+  S.center = [x0 + w / 2, y0 - w * S.aspect / 2];
+  S.rot = num(fr, 'rotation_free', 0) * Math.PI / 180;
+  S.maxIter = num(fr, 'maxiter', 350);
+  S.bailout = num(fr, 'bailout', 400);
+  S.julia = num(fr, 'julieset', 1) >= 1;
+  S.cval = [num(fr, 'pjreal', 0), num(fr, 'pjimag', 0)];
+  for (const k of ['p1','p2','p3','p4']) {
+    S.params[k+'r'] = num(fr, k + 'real', 0);
+    S.params[k+'i'] = num(fr, k + 'imag', 0);
+  }
+  // FE 的调色板步进：UFDensity / IterChanging（观察拟合，见 133-14 对照）
+  S.density = num(co, 'ufdensity', 74.42) / Math.max(1, num(co, 'iterchanging', 8));
+  S.offset = 0;
+  S.inside = [num(co,'infinityred',0)/255, num(co,'infinitygreen',0)/255, num(co,'infinityblue',0)/255];
+  S.home = { center: [...S.center], scale: S.scale, rot: S.rot };
+
+  const { decls, code, pretty } = translateFormula(sec['userfrm'] || { stringcount: '0' });
+  try {
+    compile(decls, code || '    x = x; y = y;');
+    document.getElementById('status').textContent = '✓ 已载入 ' + (name || '内置预设 133-14');
+  } catch (e) {
+    document.getElementById('status').textContent = '⚠ 着色器编译失败: ' + e.message;
+  }
+  document.getElementById('formula').textContent = pretty || '(无公式)';
+  uploadPalette(buildPalette(sec['uf palette']));
+  syncUI();
+  buildParamSliders();
+  resize();
+}
+
+// ======================= 渲染 =======================
+let pending = false;
+function render() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    if (!prog) return;
+    gl.useProgram(prog);
+    const u = n => gl.getUniformLocation(prog, n);
+    gl.uniform2f(u('u_res'), cv.width, cv.height);
+    gl.uniform2f(u('u_center'), S.center[0], S.center[1]);
+    gl.uniform1f(u('u_scale'), S.scale);
+    gl.uniform1f(u('u_rot'), S.rot);
+    gl.uniform1f(u('u_density'), S.density);
+    gl.uniform1f(u('u_offset'), S.offset);
+    gl.uniform1i(u('u_mapmode'), S.mapmode);
+    gl.uniform1f(u('u_bailout'), S.bailout);
+    gl.uniform1f(u('u_maxIter'), Math.min(S.maxIter, 2000));
+    gl.uniform2f(u('u_cval'), S.cval[0], S.cval[1]);
+    gl.uniform1i(u('u_julia'), S.julia ? 1 : 0);
+    gl.uniform3f(u('u_inside'), S.inside[0], S.inside[1], S.inside[2]);
+    gl.uniform1i(u('u_pal'), 0);
+    for (const k in S.params) gl.uniform1f(u(k), S.params[k]);
+    gl.viewport(0, 0, cv.width, cv.height);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  });
+}
+
+function resize() {
+  const st = document.getElementById('stage');
+  const availW = st.clientWidth - 24, availH = st.clientHeight - 24;
+  let w = availW, h = w * S.aspect;
+  if (h > availH) { h = availH; w = h / S.aspect; }
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.style.width = w + 'px';
+  cv.style.height = h + 'px';
+  cv.width = Math.round(w * dpr);
+  cv.height = Math.round(h * dpr);
+  render();
+}
+window.addEventListener('resize', resize);
+
+// ======================= 控件 =======================
+const $ = id => document.getElementById(id);
+const sliders = [
+  ['density', v => S.density = v, () => S.density, v => v.toFixed(1)],
+  ['offset',  v => S.offset = v,  () => S.offset,  v => v.toFixed(0)],
+  ['rot',     v => S.rot = v * Math.PI / 180, () => S.rot * 180 / Math.PI, v => v.toFixed(1) + '°'],
+  ['maxiter', v => S.maxIter = v, () => S.maxIter, v => v.toFixed(0)],
+  ['bailout', v => S.bailout = v, () => S.bailout, v => v.toFixed(0)],
+];
+for (const [id, set, get, fmt] of sliders) {
+  $(id).addEventListener('input', e => {
+    set(parseFloat(e.target.value));
+    $(id + '_v').textContent = fmt(parseFloat(e.target.value));
+    render();
+  });
+}
+function syncUI() {
+  for (const [id, set, get, fmt] of sliders) {
+    $(id).value = get();
+    $(id + '_v').textContent = fmt(get());
+  }
+  $('mapmode').value = S.mapmode;
+}
+$('mapmode').addEventListener('change', e => { S.mapmode = parseInt(e.target.value); render(); });
+
+function buildParamSliders() {
+  const box = $('params');
+  box.innerHTML = '';
+  const entries = Object.entries(S.params).concat([['cr', S.cval[0]], ['ci', S.cval[1]]]);
+  for (const [k] of entries) {
+    const get = () => k === 'cr' ? S.cval[0] : k === 'ci' ? S.cval[1] : S.params[k];
+    const set = v => { if (k === 'cr') S.cval[0] = v; else if (k === 'ci') S.cval[1] = v; else S.params[k] = v; };
+    const v0 = get();
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `<label>${k}</label><input type="range" min="${(v0-2).toFixed(3)}" max="${(v0+2).toFixed(3)}" step="0.001" value="${v0}"><span class="val">${v0.toFixed(3)}</span>`;
+    const inp = row.querySelector('input'), val = row.querySelector('.val');
+    inp.addEventListener('input', () => { set(parseFloat(inp.value)); val.textContent = parseFloat(inp.value).toFixed(3); render(); });
+    box.appendChild(row);
+  }
+}
+
+$('resetview').addEventListener('click', () => {
+  if (S.home) {
+    S.center = [...S.home.center];
+    S.scale = S.home.scale;
+    S.rot = S.home.rot;
+    syncUI(); render();
+  }
+});
+$('savepng').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.download = 'fractal.png';
+  a.href = cv.toDataURL('image/png');
+  a.click();
+});
+$('showref').addEventListener('change', e => {
+  const ref = $('ref');
+  ref.style.display = (e.target.checked && ref.src) ? 'block' : 'none';
+});
+
+// 平移 / 缩放
+let drag = null;
+cv.addEventListener('mousedown', e => drag = [e.clientX, e.clientY]);
+window.addEventListener('mousemove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag[0], dy = e.clientY - drag[1];
+  drag = [e.clientX, e.clientY];
+  const k = S.scale / cv.clientWidth;
+  const ca = Math.cos(S.rot), sa = Math.sin(S.rot);
+  // 屏幕位移 → 旋转后的平面位移（y 翻转）
+  const px = -dx * k, py = dy * k;
+  S.center[0] += ca * px - sa * py;
+  S.center[1] += sa * px + ca * py;
+  render();
+});
+window.addEventListener('mouseup', () => drag = null);
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  S.scale *= Math.pow(1.0015, e.deltaY);
+  render();
+}, { passive: false });
+
+// 拖放
+const hint = $('drophint');
+let dragDepth = 0;
+window.addEventListener('dragenter', e => { e.preventDefault(); if (++dragDepth) hint.style.display = 'flex'; });
+window.addEventListener('dragleave', e => { e.preventDefault(); if (--dragDepth <= 0) { dragDepth = 0; hint.style.display = 'none'; } });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  dragDepth = 0;
+  hint.style.display = 'none';
+  for (const f of e.dataTransfer.files) {
+    if (/\.frs$/i.test(f.name)) {
+      const rd = new FileReader();
+      rd.onload = () => loadFRS(new TextDecoder('windows-1252').decode(rd.result), f.name);
+      rd.readAsArrayBuffer(f);
+    } else if (/\.(jpe?g|png|gif|webp)$/i.test(f.name)) {
+      const ref = $('ref');
+      ref.src = URL.createObjectURL(f);
+      ref.style.display = 'block';
+      $('showref').checked = true;
+    }
+  }
+});
+
+// ======================= 启动 =======================
+loadFRS(PRESET_FRS, null);
+</script>
+</body>
+</html>
