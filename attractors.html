@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>奇怪吸引子 · 混沌密度渲染</title>
+<style>
+  :root { --bg:#0c0d10; --panel:#1a1d22; --line:#2a2e36; --text:#d8dbe0; --dim:#8a8f98; --accent:#57b3ff; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; }
+  body { background:var(--bg); color:var(--text); font:13px/1.5 "SF Pro","PingFang SC",sans-serif; display:flex; overflow:hidden; }
+  #stage { flex:1; position:relative; min-width:0; display:flex; align-items:center; justify-content:center; }
+  #cv { max-width:100%; max-height:100%; image-rendering:auto; }
+  #panel { width:290px; flex:none; background:var(--panel); border-left:1px solid var(--line); padding:14px 16px 40px; overflow-y:auto; }
+  h1 { font-size:15px; font-weight:600; }
+  .sub { color:var(--dim); font-size:11px; margin:2px 0 12px; }
+  .sec { border-top:1px solid var(--line); padding-top:10px; margin-top:12px; }
+  .sec>b { display:block; font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin-bottom:8px; }
+  .row { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  .row label { width:20px; flex:none; color:var(--dim); font:12px ui-monospace,monospace; }
+  .row input[type=range] { flex:1; accent-color:var(--accent); min-width:0; }
+  .row .val { width:56px; flex:none; text-align:right; font:11px/1 ui-monospace,monospace; }
+  select,button { background:#262a31; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:4px 8px; font-size:12px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  .btns { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+  #rand { flex:1; background:#2c4a63; border-color:#3a6488; }
+  #prog { color:var(--dim); font:11px ui-monospace,monospace; margin-top:8px; }
+  .hint { color:var(--dim); font-size:10.5px; line-height:1.6; margin-top:6px; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas></div>
+<div id="panel">
+  <h1>奇怪吸引子</h1>
+  <div class="sub">2D 混沌映射的密度渲染 · 一次成形</div>
+
+  <div class="sec">
+    <b>系统</b>
+    <select id="sys" style="width:100%">
+      <option value="clifford">Clifford（羽状丝缕）</option>
+      <option value="dejong">De Jong（编织纹）</option>
+      <option value="svensson">Svensson（花窗）</option>
+      <option value="fractaldream">Fractal Dream（梦境）</option>
+      <option value="hopalong">Hopalong（跳跃壳纹）</option>
+      <option value="mira">Gumowski-Mira（涡卷）</option>
+    </select>
+    <div class="btns"><button id="rand">🎲 随机参数</button></div>
+    <div class="hint" id="eq"></div>
+  </div>
+
+  <div class="sec">
+    <b>参数</b>
+    <div id="params"></div>
+  </div>
+
+  <div class="sec">
+    <b>显示</b>
+    <div class="row"><label>色</label>
+      <select id="palette" style="flex:1">
+        <option value="0">冰蓝</option><option value="1">火</option>
+        <option value="2">水墨</option><option value="3">霓虹</option><option value="4">鎏金</option>
+      </select>
+    </div>
+    <div class="row"><label>γ</label><input type="range" id="gamma" min="0.3" max="1.6" step="0.05" value="0.7"><span class="val" id="gamma_v">0.70</span></div>
+    <div class="btns">
+      <button id="savepng">保存 PNG</button>
+    </div>
+    <div id="prog"></div>
+    <div class="hint">图案会在 1–2 秒内从噪点"显影"到清晰终态。换系统或随机参数即重算。</div>
+  </div>
+</div>
+
+<script>
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+
+// ---------- 吸引子映射 ----------
+const sgn = Math.sign, sin = Math.sin, cos = Math.cos, sqrt = Math.sqrt, abs = Math.abs;
+const G = (x, m) => m*x + 2.0*(1.0-m)*x*x/(1.0+x*x);
+const SYS = {
+  clifford:    { p:['a','b','c','d'], def:[-1.4,1.6,1.0,0.7],
+    eq:'x⁺=sin(a·y)+c·cos(a·x)\ny⁺=sin(b·x)+d·cos(b·y)',
+    f:(x,y,[a,b,c,d])=>[sin(a*y)+c*cos(a*x), sin(b*x)+d*cos(b*y)] },
+  dejong:      { p:['a','b','c','d'], def:[1.641,1.902,0.316,1.525],
+    eq:'x⁺=sin(a·y)−cos(b·x)\ny⁺=sin(c·x)−cos(d·y)',
+    f:(x,y,[a,b,c,d])=>[sin(a*y)-cos(b*x), sin(c*x)-cos(d*y)] },
+  svensson:    { p:['a','b','c','d'], def:[1.40,1.56,1.40,-6.56],
+    eq:'x⁺=d·sin(a·x)−sin(b·y)\ny⁺=c·cos(a·x)+cos(b·y)',
+    f:(x,y,[a,b,c,d])=>[d*sin(a*x)-sin(b*y), c*cos(a*x)+cos(b*y)] },
+  fractaldream:{ p:['a','b','c','d'], def:[-0.966,2.879,0.765,0.744],
+    eq:'x⁺=sin(b·y)+c·sin(b·x)\ny⁺=sin(a·x)+d·sin(a·y)',
+    f:(x,y,[a,b,c,d])=>[sin(b*y)+c*sin(b*x), sin(a*x)+d*sin(a*y)] },
+  hopalong:    { p:['a','b','c'], def:[2.0,1.0,0.0],
+    eq:'x⁺=y−sign(x)·√|b·x−c|\ny⁺=a−x',
+    f:(x,y,[a,b,c])=>[y-sgn(x)*sqrt(abs(b*x-c)), a-x] },
+  mira:        { p:['μ','b'], def:[-0.31,1.0],
+    eq:'x⁺=b·y+G(x)\ny⁺=−x+G(x⁺)\nG(x)=μx+2(1−μ)x²/(1+x²)',
+    f:(x,y,[m,b])=>{ const xn=b*y+G(x,m); const yn=-x+G(xn,m); return [xn,yn]; } },
+};
+
+// ---------- 状态 ----------
+const S = { sys:'clifford', params:[], palette:0, gamma:0.7 };
+let W=0, H=0, density=null, maxd=0, samples=0, cx=0.1, cy=0.1, bb=null, running=false, raf=0;
+const BATCH = 400000, CAP = 60000000;
+
+function step(x,y){ return SYS[S.sys].f(x,y,S.params); }
+
+function resize(){
+  const st = document.getElementById('stage');
+  const s = Math.min(st.clientWidth, st.clientHeight) - 20;
+  const dpr = Math.min(window.devicePixelRatio||1, 2);
+  const px = Math.max(200, Math.round(s));
+  cv.style.width = px+'px'; cv.style.height = px+'px';
+  W = H = Math.round(px*dpr);
+  cv.width = W; cv.height = H;
+  reset();
+}
+window.addEventListener('resize', ()=>{ cancelAnimationFrame(raf); resize(); });
+
+// 求边界框：多起点采样（覆盖所有嵌套轨道），处理发散/退化
+function computeBBox(){
+  let mnx=1e18,mxx=-1e18,mny=1e18,mxy=-1e18, ok=0;
+  for(let s=0;s<24;s++){
+    let x=(Math.random()*2-1)*1.5, y=(Math.random()*2-1)*1.5;
+    for(let i=0;i<200;i++){ const n=step(x,y); x=n[0]; y=n[1]; }
+    for(let i=0;i<4000;i++){
+      const n=step(x,y); x=n[0]; y=n[1];
+      if(!isFinite(x)||!isFinite(y)) break;
+      if(x<mnx)mnx=x; if(x>mxx)mxx=x; if(y<mny)mny=y; if(y>mxy)mxy=y; ok++;
+    }
+  }
+  if(ok<2000) return null;
+  const rx=mxx-mnx, ry=mxy-mny;
+  if(rx<1e-4 && ry<1e-4) return null;
+  const cx0=(mnx+mxx)/2, cy0=(mny+mxy)/2, r=Math.max(rx,ry)*0.55;
+  return { minx:cx0-r, miny:cy0-r, span:2*r };
+}
+
+function reset(){
+  bb = computeBBox();
+  density = new Float32Array(W*H);
+  maxd = 0; samples = 0;
+  if(!running){ running=true; raf=requestAnimationFrame(loop); }
+}
+
+function accumulate(){
+  if(!bb) return;
+  const inv = W/bb.span, minx=bb.minx, miny=bb.miny;
+  const cxr=bb.minx+bb.span/2, cyr=bb.miny+bb.span/2, half=bb.span*0.5;
+  // 每帧从一个随机起点开始，填满所有嵌套轨道（对 GM/Hopalong 这类保守系统关键）
+  let x=cxr+(Math.random()*2-1)*half, y=cyr+(Math.random()*2-1)*half, md=maxd;
+  for(let i=0;i<60;i++){ const n=step(x,y); x=n[0]; y=n[1]; if(!isFinite(x)){x=0.1;y=0.1;} }  // 暂态
+  for(let i=0;i<BATCH;i++){
+    const n = step(x,y); x=n[0]; y=n[1];
+    if(!isFinite(x)||!isFinite(y)){ x=cxr+(Math.random()*2-1)*half; y=cyr+(Math.random()*2-1)*half; continue; }
+    const px = ((x-minx)*inv)|0, py = ((y-miny)*inv)|0;
+    if(px>=0&&px<W&&py>=0&&py<H){ const idx=py*W+px; const d=++density[idx]; if(d>md)md=d; }
+  }
+  maxd=md; samples+=BATCH;
+}
+
+// ---------- 调色板 ----------
+function palcol(t){ // t in [0,1] -> [r,g,b]
+  const p=S.palette;
+  let r,g,b;
+  if(p===0){ r=t*t*90; g=t*180; b=60+t*195; }                       // 冰蓝
+  else if(p===1){ r=t*255; g=t*t*160; b=t*t*t*60; }                 // 火
+  else if(p===2){ const u=1-t; r=255-u*200; g=255-u*180; b=255-u*90; if(t<0.4){r=20+t*180;g=30+t*160;b=50+t*260;} } // 水墨
+  else if(p===3){ r=t*255; g=100+t*100; b=255-t*120; }             // 霓虹
+  else { r=t*255; g=t*t*200; b=t*t*t*120; g=Math.max(g,t*t*180); } // 鎏金
+  return [r,g,b];
+}
+
+let img=null;
+function render(){
+  if(!img || img.width!==W) img = ctx.createImageData(W,H);
+  const data = img.data;
+  const invlog = 1/Math.log(1+maxd || 1);
+  const gp = 1/S.gamma;
+  for(let i=0,j=0;i<density.length;i++,j+=4){
+    const d = density[i];
+    let v = d>0 ? Math.log(1+d)*invlog : 0;
+    if(v>0) v = Math.pow(v, gp);
+    const c = palcol(v);
+    data[j]=c[0]; data[j+1]=c[1]; data[j+2]=c[2]; data[j+3]=255;
+  }
+  ctx.putImageData(img,0,0);
+}
+
+function loop(){
+  if(samples<CAP){ accumulate(); render();
+    $('prog').textContent = (samples/1e6).toFixed(1)+'M 点 · '+S.sys + (samples>=CAP*0.5?' · 收敛':'');
+    raf=requestAnimationFrame(loop);
+  } else { render(); running=false; }
+}
+
+// ---------- 参数 UI ----------
+function buildParams(){
+  const box = $('params'); box.innerHTML='';
+  const spec = SYS[S.sys];
+  $('eq').textContent = spec.eq;
+  spec.p.forEach((name,i)=>{
+    const row=document.createElement('div'); row.className='row';
+    const v0=S.params[i];
+    row.innerHTML=`<label>${name}</label><input type="range" min="-3" max="3" step="0.001" value="${v0}"><span class="val">${v0.toFixed(3)}</span>`;
+    const inp=row.querySelector('input'), val=row.querySelector('.val');
+    inp.addEventListener('input',()=>{ S.params[i]=parseFloat(inp.value); val.textContent=S.params[i].toFixed(3); restart(); });
+    box.appendChild(row);
+  });
+}
+function restart(){ cancelAnimationFrame(raf); running=false; reset(); }
+
+function loadSys(name){
+  S.sys=name; S.params=[...SYS[name].def]; buildParams(); restart();
+}
+$('sys').addEventListener('change',e=>loadSys(e.target.value));
+$('palette').addEventListener('change',e=>{ S.palette=parseInt(e.target.value); render(); });
+$('gamma').addEventListener('input',e=>{ S.gamma=parseFloat(e.target.value); $('gamma_v').textContent=S.gamma.toFixed(2); render(); });
+$('savepng').addEventListener('click',()=>{ const a=document.createElement('a'); a.download='attractor-'+S.sys+'.png'; a.href=cv.toDataURL('image/png'); a.click(); });
+
+// 随机参数：找一个不发散、不退化的
+$('rand').addEventListener('click',()=>{
+  const spec=SYS[S.sys];
+  for(let tries=0;tries<40;tries++){
+    S.params = spec.p.map(()=> +( (Math.random()*4-2) ).toFixed(3));
+    if(S.sys==='mira') S.params[0]=+(Math.random()*1.4-1.0).toFixed(3);
+    const test=computeBBox();
+    if(test){ buildParams(); restart(); return; }
+  }
+});
+
+// ---------- 启动 ----------
+loadSys('clifford');
+resize();
+</script>
+</body>
+</html>

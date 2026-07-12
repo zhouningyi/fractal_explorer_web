@@ -2,9 +2,10 @@
 
 用 WebGL 复现 Fractal Explorer 2.02 的 `.FRS` 分形作品（《数学的美学世界》133 水墨系列）。
 
-包含两个玩具：
-- `index.html` — 分形浏览器（下述主体）
-- `gray-scott.html` — **Gray-Scott 反应扩散**（图灵斑图）WebGL2 实时模拟，见文末
+一个产品三个模式（顶部标签切换，`index.html` 内嵌）：
+- **分形浏览器**（下述主体，`index.html`）
+- **反应扩散** — `gray-scott.html`，Gray-Scott 图灵斑图 WebGL2 实时模拟
+- **奇怪吸引子** — `attractors.html`，2D 混沌映射的密度渲染（一次成形）
 
 ---
 
@@ -101,3 +102,25 @@ for f in *.JPG; do sips -Z 800 --setProperty formatOptions 70 "$f" --out "previe
 - 可继续加:对流项(让斑图流动)、各向异性扩散、图片/文字播种(斑图从形状长出)、录制 GIF
 
 生成/测试:用 Playwright + swiftshader 软渲染验证(真实 GPU 快得多),随机播种约几百步即铺满全屏。
+
+---
+
+## attractors.html — 奇怪吸引子（混沌密度渲染）
+
+浏览器直接打开。迭代一个简单的 2D 混沌映射,把几百万个落点的**密度**累积成一张图,1–2 秒"显影"到清晰终态(不需要实时演化)。都是相对小众、形态耐看的系统:
+
+| 系统 | 形态 | 映射 |
+|---|---|---|
+| Clifford | 羽状蝴蝶丝缕 | x⁺=sin(a·y)+c·cos(a·x), y⁺=sin(b·x)+d·cos(b·y) |
+| De Jong | 编织纹 | x⁺=sin(a·y)−cos(b·x), y⁺=sin(c·x)−cos(d·y) |
+| Svensson | 光环花窗 | x⁺=d·sin(a·x)−sin(b·y), y⁺=c·cos(a·x)+cos(b·y) |
+| Fractal Dream | 火焰缠绕 | x⁺=sin(b·y)+c·sin(b·x), y⁺=sin(a·x)+d·sin(a·y) |
+| Hopalong | 密集贝壳漩涡 | x⁺=y−sign(x)·√\|b·x−c\|, y⁺=a−x |
+| Gumowski-Mira | 辐射涡卷 | x⁺=b·y+G(x), y⁺=−x+G(x⁺), G=μx+2(1−μ)x²/(1+x²) |
+
+**要点**:
+- 每帧从**随机起点**填充(对 Hopalong/Gumowski-Mira 这类嵌套轨道系统关键,否则只画出一条曲线)
+- 自动求边界框(多起点采样)+ 对数密度 tone-map + γ 可调
+- 「🎲 随机参数」自动找不发散、不退化的参数;5 种调色板;保存 PNG
+
+**扩展方向**:GPU additive-blend 加速(几千万点实时)、对称混沌(Symmetric Icons)、3D 吸引子投影、参数动画补间。

@@ -47,7 +47,7 @@
   #modebar .tab:hover { color: var(--text); }
   #modebar .tab.on { background: #23282f; color: #fff; border-color: var(--line); }
   #fractalView { flex: 1; display: flex; min-height: 0; min-width: 0; }
-  #gsView { flex: 1; border: none; width: 100%; display: none; background: var(--bg); }
+  #gsView, #attrView { flex: 1; border: none; width: 100%; display: none; background: var(--bg); }
 
   /* ---------- 左侧文件树 ---------- */
   #tree {
@@ -287,6 +287,7 @@
   <span class="brand">数学的美学世界</span>
   <button class="tab on" data-mode="fractal">分形浏览器</button>
   <button class="tab" data-mode="gs">反应扩散</button>
+  <button class="tab" data-mode="attr">奇怪吸引子</button>
 </div>
 
 <div id="fractalView">
@@ -384,6 +385,7 @@
 </div><!-- /fractalView -->
 
 <iframe id="gsView" title="Gray-Scott 反应扩散"></iframe>
+<iframe id="attrView" title="奇怪吸引子"></iframe>
 
 <script src="presets.js"></script>
 <script>
@@ -1484,22 +1486,25 @@ buildTree('');
   }
 })();
 
-// ======================= 模式切换（分形 / 反应扩散） =======================
+// ======================= 模式切换（分形 / 反应扩散 / 吸引子） =======================
 (() => {
-  const gs = document.getElementById('gsView');
-  const fv = document.getElementById('fractalView');
-  let gsLoaded = false;
+  const views = { fractal: document.getElementById('fractalView'),
+                  gs: document.getElementById('gsView'),
+                  attr: document.getElementById('attrView') };
+  const srcs = { gs: 'gray-scott.html', attr: 'attractors.html' };
+  const loaded = {};
   function setMode(m) {
     document.querySelectorAll('#modebar .tab').forEach(t => t.classList.toggle('on', t.dataset.mode === m));
-    if (m === 'gs') {
-      if (!gsLoaded) { gs.src = 'gray-scott.html'; gsLoaded = true; }
-      fv.style.display = 'none';
-      gs.style.display = 'block';
-    } else {
-      gs.style.display = 'none';
-      fv.style.display = 'flex';
-      resize();   // 切回时容器尺寸曾为 0，重新适配画布
+    for (const key in views) {
+      const el = views[key];
+      if (key === m) {
+        if (srcs[key] && !loaded[key]) { el.src = srcs[key]; loaded[key] = true; }
+        el.style.display = key === 'fractal' ? 'flex' : 'block';
+      } else {
+        el.style.display = 'none';
+      }
     }
+    if (m === 'fractal') resize();   // 切回时容器尺寸曾为 0，重新适配画布
   }
   document.querySelectorAll('#modebar .tab').forEach(t => t.addEventListener('click', () => setMode(t.dataset.mode)));
 })();
