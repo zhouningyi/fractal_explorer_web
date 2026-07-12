@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gray-Scott 反应扩散 · WebGL2 玩具</title>
+<style>
+  :root { --bg:#0f1114; --panel:#1a1d22; --line:#2a2e36; --text:#d8dbe0; --dim:#8a8f98; --accent:#57b3ff; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; }
+  body { background:var(--bg); color:var(--text); font:13px/1.5 "SF Pro","PingFang SC",sans-serif; display:flex; overflow:hidden; }
+  #stage { flex:1; position:relative; min-width:0; display:flex; align-items:center; justify-content:center; }
+  #cv { width:100%; height:100%; display:block; cursor:crosshair; }
+  #panel { width:290px; flex:none; background:var(--panel); border-left:1px solid var(--line); padding:14px 16px 40px; overflow-y:auto; }
+  h1 { font-size:15px; font-weight:600; }
+  .sub { color:var(--dim); font-size:11px; margin:2px 0 12px; }
+  .sec { border-top:1px solid var(--line); padding-top:10px; margin-top:12px; }
+  .sec>b { display:block; font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin-bottom:8px; }
+  .row { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  .row label { width:66px; flex:none; color:var(--dim); font-size:12px; }
+  .row input[type=range] { flex:1; accent-color:var(--accent); min-width:0; }
+  .row .val { width:52px; flex:none; text-align:right; font:11px/1 ui-monospace,monospace; }
+  select,button { background:#262a31; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:4px 8px; font-size:12px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  .btns { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+  .chk { display:inline-flex; align-items:center; gap:4px; color:var(--dim); font-size:12px; }
+  .swgrid { display:grid; grid-template-columns:repeat(2,1fr); gap:5px; }
+  .pbtn { padding:5px 6px; font-size:11.5px; text-align:left; }
+  #fkmap { width:100%; height:150px; border:1px solid var(--line); border-radius:5px; display:block; cursor:crosshair; margin-bottom:6px; }
+  .hint { color:var(--dim); font-size:10.5px; line-height:1.6; }
+  #fps { position:absolute; left:10px; top:8px; font:11px ui-monospace,monospace; color:var(--dim); background:rgba(0,0,0,.4); padding:2px 6px; border-radius:4px; pointer-events:none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv"></canvas>
+  <div id="fps"></div>
+</div>
+<div id="panel">
+  <h1>Gray-Scott 反应扩散</h1>
+  <div class="sub">WebGL2 图灵斑图实时模拟 · 鼠标涂抹播种</div>
+
+  <div class="sec">
+    <b>斑图预设</b>
+    <div id="presets" class="swgrid"></div>
+  </div>
+
+  <div class="sec">
+    <b>参数图谱（点选 f/k）</b>
+    <canvas id="fkmap" width="256" height="150"></canvas>
+    <div class="row"><label>投喂 f</label><input type="range" id="f" min="0" max="0.1" step="0.0001"><span class="val" id="f_v"></span></div>
+    <div class="row"><label>消耗 k</label><input type="range" id="k" min="0" max="0.08" step="0.0001"><span class="val" id="k_v"></span></div>
+    <div class="row"><label>扩散 Du</label><input type="range" id="du" min="0" max="1.5" step="0.01"><span class="val" id="du_v"></span></div>
+    <div class="row"><label>扩散 Dv</label><input type="range" id="dv" min="0" max="1" step="0.01"><span class="val" id="dv_v"></span></div>
+    <div class="row"><label>步长 dt</label><input type="range" id="dt" min="0.2" max="1.5" step="0.01"><span class="val" id="dt_v"></span></div>
+    <div class="row"><label>每帧迭代</label><input type="range" id="iters" min="1" max="30" step="1"><span class="val" id="iters_v"></span></div>
+  </div>
+
+  <div class="sec">
+    <b>显示 / 扩展</b>
+    <div class="row"><label>调色板</label>
+      <select id="palette" style="flex:1">
+        <option value="0">水墨</option><option value="1">珊瑚</option>
+        <option value="2">翠绿</option><option value="3">电光</option><option value="4">熔岩</option>
+      </select>
+    </div>
+    <div class="btns">
+      <label class="chk"><input type="checkbox" id="spaceVary"> 参数随空间渐变（一屏多态）</label>
+    </div>
+    <div class="row" style="margin-top:6px"><label>笔刷</label><input type="range" id="brush" min="0.005" max="0.08" step="0.001"><span class="val" id="brush_v"></span></div>
+    <div class="btns">
+      <label class="chk"><input type="checkbox" id="erase"> 擦除模式</label>
+    </div>
+  </div>
+
+  <div class="sec">
+    <b>控制</b>
+    <div class="btns">
+      <button id="seedCenter">中心播种</button>
+      <button id="seedRandom">随机播种</button>
+      <button id="clear">清空</button>
+    </div>
+    <div class="btns">
+      <button id="playpause">⏸ 暂停</button>
+      <button id="step">单步 ×50</button>
+      <button id="savepng">保存 PNG</button>
+    </div>
+    <div class="hint" style="margin-top:8px">在画面上按住鼠标涂抹注入 V 浓度，斑图会从涂抹处生长。参数图谱上不同区域对应不同斑图类型。</div>
+  </div>
+</div>
+
+<script>
+const cv = document.getElementById('cv');
+const gl = cv.getContext('webgl2', { antialias:false, preserveDrawingBuffer:true });
+if (!gl) { document.body.innerHTML = '<div style="padding:40px;color:#fff">此浏览器不支持 WebGL2</div>'; throw 'no webgl2'; }
+const extCBF = gl.getExtension('EXT_color_buffer_float');
+gl.getExtension('OES_texture_float_linear');
+
+// ---------- 着色器工具 ----------
+function sh(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function prog(fs, vs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, vs || VS));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+const VS = `#version 300 es
+in vec2 a; out vec2 uv;
+void main(){ uv = a*0.5+0.5; gl_Position = vec4(a,0.0,1.0); }`;
+
+// 模拟：Gray-Scott，9 点拉普拉斯
+const SIM_FS = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D state; uniform vec2 texel;
+uniform float f,k,du,dv,dt; uniform int spaceVary;
+vec2 s(vec2 off){ return texture(state, uv+off*texel).xy; }
+void main(){
+  vec2 c = texture(state, uv).xy;
+  vec2 lap = (s(vec2(-1,0))+s(vec2(1,0))+s(vec2(0,-1))+s(vec2(0,1)))*0.2
+           + (s(vec2(-1,-1))+s(vec2(1,-1))+s(vec2(-1,1))+s(vec2(1,1)))*0.05 - c;
+  float u=c.x, v=c.y, uvv=u*v*v;
+  float ff=f, kk=k;
+  if(spaceVary==1){ ff = f + (uv.x-0.5)*0.03; kk = k + (uv.y-0.5)*0.018; }
+  u += (du*lap.x - uvv + ff*(1.0-u))*dt;
+  v += (dv*lap.y + uvv - (kk+ff)*v)*dt;
+  o = vec4(clamp(u,0.0,1.0), clamp(v,0.0,1.0), 0.0, 1.0);
+}`;
+
+// 播种
+const INIT_FS = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform int mode; uniform float seed;
+float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7))+seed)*43758.5453); }
+void main(){
+  if(mode==0){ o=vec4(1.0,0.0,0.0,1.0); }                    // 清空
+  else if(mode==1){                                          // 中心块
+    vec2 d=abs(uv-0.5); float b=(d.x<0.03&&d.y<0.03)?1.0:0.0;
+    o=vec4(mix(1.0,0.5,b), mix(0.0,0.25,b), 0.0,1.0);
+  } else {                                                    // 随机散点
+    float v = hash(floor(uv*40.0))>0.62 ? 0.5 : 0.0;
+    o=vec4(1.0, v, 0.0,1.0);
+  }
+}`;
+
+// 笔刷注入
+const SPLAT_FS = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D state; uniform vec2 point; uniform float radius, amount, aspect;
+void main(){
+  vec2 c = texture(state, uv).xy;
+  vec2 d = (uv-point)*vec2(aspect,1.0);
+  float b = exp(-dot(d,d)/(radius*radius));
+  c.y = clamp(c.y + b*amount, 0.0, 1.0);
+  if(amount<0.0) c.x = clamp(c.x - b*amount, 0.0, 1.0);
+  o = vec4(c,0.0,1.0);
+}`;
+
+// 显示：V→调色板
+const SHOW_FS = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D state; uniform int palette;
+vec3 ramp(float t, vec3 a, vec3 b, vec3 c, vec3 d){ return a+b*cos(6.2831853*(c*t+d)); }
+void main(){
+  vec2 s = texture(state, uv).xy;
+  float t = clamp((s.y)*3.2, 0.0, 1.0);
+  vec3 col;
+  if(palette==0){ // 水墨
+    col = mix(vec3(0.96,0.93,0.86), mix(vec3(0.34,0.26,0.15), mix(vec3(0.08,0.10,0.14), vec3(0.34,0.70,1.0), smoothstep(0.55,0.85,t)), smoothstep(0.2,0.55,t)), smoothstep(0.05,0.35,t));
+  } else if(palette==1){ // 珊瑚
+    col = ramp(t, vec3(0.5,0.35,0.3), vec3(0.5,0.4,0.35), vec3(1.0,1.0,1.0), vec3(0.0,0.15,0.3));
+  } else if(palette==2){ // 翠绿
+    col = mix(vec3(0.02,0.05,0.04), mix(vec3(0.0,0.55,0.35), vec3(0.85,1.0,0.9), smoothstep(0.5,1.0,t)), smoothstep(0.0,0.5,t));
+  } else if(palette==3){ // 电光
+    col = mix(vec3(0.02,0.02,0.06), mix(vec3(0.4,0.1,0.7), vec3(0.4,0.95,1.0), smoothstep(0.45,1.0,t)), smoothstep(0.0,0.45,t));
+  } else { // 熔岩
+    col = ramp(t, vec3(0.5,0.2,0.1), vec3(0.5,0.35,0.2), vec3(1.0,1.0,0.6), vec3(0.0,0.1,0.2));
+  }
+  o = vec4(col,1.0);
+}`;
+
+const pSim = prog(SIM_FS), pInit = prog(INIT_FS), pSplat = prog(SPLAT_FS), pShow = prog(SHOW_FS);
+
+// 全屏三角形
+const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+for (const p of [pSim,pInit,pSplat,pShow]) {
+  const loc = gl.getAttribLocation(p, 'a');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+}
+
+// ---------- ping-pong 纹理 ----------
+let SW = 0, SH = 0, tex = [], fbo = [], src = 0;
+function makeTex(w,h){
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  return t;
+}
+function allocSim(w,h){
+  SW=w; SH=h;
+  tex.forEach(t=>gl.deleteTexture(t)); fbo.forEach(f=>gl.deleteFramebuffer(f));
+  tex=[makeTex(w,h),makeTex(w,h)]; fbo=[];
+  for(let i=0;i<2;i++){ const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex[i],0); fbo.push(f); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  src=0;
+}
+function draw(){ gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES,0,3); }
+
+function seed(mode){
+  gl.useProgram(pInit);
+  gl.uniform1i(gl.getUniformLocation(pInit,'mode'), mode);
+  gl.uniform1f(gl.getUniformLocation(pInit,'seed'), (performance.now()%1000)/1000*6.28);
+  gl.viewport(0,0,SW,SH);
+  for(let i=0;i<2;i++){ gl.bindFramebuffer(gl.FRAMEBUFFER,fbo[i]); draw(); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null); src=0;
+}
+
+// ---------- 状态 ----------
+const P = { f:0.0545, k:0.062, du:1.0, dv:0.5, dt:1.0, iters:12, palette:0, spaceVary:0, brush:0.03, erase:false, playing:true };
+
+function simStep(){
+  gl.useProgram(pSim);
+  gl.uniform1i(gl.getUniformLocation(pSim,'state'),0);
+  gl.uniform2f(gl.getUniformLocation(pSim,'texel'),1/SW,1/SH);
+  gl.uniform1f(gl.getUniformLocation(pSim,'f'),P.f);
+  gl.uniform1f(gl.getUniformLocation(pSim,'k'),P.k);
+  gl.uniform1f(gl.getUniformLocation(pSim,'du'),P.du);
+  gl.uniform1f(gl.getUniformLocation(pSim,'dv'),P.dv);
+  gl.uniform1f(gl.getUniformLocation(pSim,'dt'),P.dt);
+  gl.uniform1i(gl.getUniformLocation(pSim,'spaceVary'),P.spaceVary);
+  gl.viewport(0,0,SW,SH);
+  const dst = 1-src;
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo[dst]);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,tex[src]);
+  draw();
+  src = dst;
+}
+
+function splat(px,py,amount){
+  gl.useProgram(pSplat);
+  gl.uniform1i(gl.getUniformLocation(pSplat,'state'),0);
+  gl.uniform2f(gl.getUniformLocation(pSplat,'point'),px,py);
+  gl.uniform1f(gl.getUniformLocation(pSplat,'radius'),P.brush);
+  gl.uniform1f(gl.getUniformLocation(pSplat,'amount'),amount);
+  gl.uniform1f(gl.getUniformLocation(pSplat,'aspect'),SW/SH);
+  gl.viewport(0,0,SW,SH);
+  const dst=1-src;
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo[dst]);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,tex[src]);
+  draw();
+  src=dst;
+}
+
+function show(){
+  gl.useProgram(pShow);
+  gl.uniform1i(gl.getUniformLocation(pShow,'state'),0);
+  gl.uniform1i(gl.getUniformLocation(pShow,'palette'),P.palette);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.viewport(0,0,cv.width,cv.height);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,tex[src]);
+  draw();
+}
+
+// ---------- 主循环 ----------
+let lastT=0, frames=0, acc=0;
+function loop(t){
+  if(P.playing){ for(let i=0;i<P.iters;i++) simStep(); }
+  show();
+  frames++; acc += t-lastT; lastT=t;
+  if(acc>500){ document.getElementById('fps').textContent = (P.playing?'':'⏸ ')+(frames*1000/acc).toFixed(0)+' fps · '+SW+'×'+SH; frames=0; acc=0; }
+  requestAnimationFrame(loop);
+}
+
+// ---------- 尺寸 ----------
+function resize(){
+  const r = cv.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio||1, 2);
+  cv.width = Math.round(r.width*dpr); cv.height = Math.round(r.height*dpr);
+  // 模拟分辨率：跟随画布，长边上限 720
+  let w=r.width, h=r.height, cap=720, sc=Math.min(1, cap/Math.max(w,h));
+  const nw=Math.max(64,Math.round(w*sc)), nh=Math.max(64,Math.round(h*sc));
+  if(nw!==SW||nh!==SH){ allocSim(nw,nh); seed(1); }
+}
+window.addEventListener('resize', resize);
+
+// ---------- 鼠标涂抹 ----------
+let painting=false;
+function paintAt(e){
+  const r=cv.getBoundingClientRect();
+  const px=(e.clientX-r.left)/r.width, py=1-(e.clientY-r.top)/r.height;
+  splat(px,py, P.erase? -0.9 : 0.9);
+}
+cv.addEventListener('mousedown', e=>{ painting=true; paintAt(e); });
+window.addEventListener('mousemove', e=>{ if(painting) paintAt(e); });
+window.addEventListener('mouseup', ()=> painting=false);
+
+// ---------- 控件 ----------
+const $ = id=>document.getElementById(id);
+const sliders=[['f',3,4],['k',3,4],['du',2,2],['dv',2,2],['dt',2,2],['iters',0,0],['brush',3,3]];
+function fmt(v,d){ return v.toFixed(d); }
+for(const [id,disp] of sliders.map(s=>[s[0],s[2]])){
+  $(id).addEventListener('input',e=>{ P[id]=parseFloat(e.target.value); $(id+'_v').textContent=fmt(P[id],disp); if(id==='f'||id==='k') drawMap(); });
+}
+function syncUI(){ for(const [id,,disp] of sliders){ $(id).value=P[id]; $(id+'_v').textContent=fmt(P[id],disp); } }
+$('palette').addEventListener('change',e=>P.palette=parseInt(e.target.value));
+$('spaceVary').addEventListener('change',e=>P.spaceVary=e.target.checked?1:0);
+$('erase').addEventListener('change',e=>P.erase=e.target.checked);
+$('seedCenter').addEventListener('click',()=>seed(1));
+$('seedRandom').addEventListener('click',()=>seed(2));
+$('clear').addEventListener('click',()=>seed(0));
+$('playpause').addEventListener('click',()=>{ P.playing=!P.playing; $('playpause').textContent=P.playing?'⏸ 暂停':'▶ 播放'; });
+$('step').addEventListener('click',()=>{ for(let i=0;i<50;i++) simStep(); });
+$('savepng').addEventListener('click',()=>{ show(); const a=document.createElement('a'); a.download='gray-scott.png'; a.href=cv.toDataURL('image/png'); a.click(); });
+
+// ---------- 预设 ----------
+const PRESETS=[
+  ['珊瑚',0.0545,0.062],['分裂',0.0367,0.0649],['斑点',0.035,0.065],['迷宫',0.029,0.057],
+  ['指纹',0.055,0.062],['孤子',0.030,0.062],['虫',0.078,0.061],['波',0.014,0.045],
+  ['空洞',0.039,0.058],['混沌',0.026,0.051],['滑行U',0.062,0.0609],['珊瑚2',0.058,0.065],
+];
+{
+  const box=$('presets');
+  PRESETS.forEach(([name,f,k])=>{
+    const b=document.createElement('button'); b.className='pbtn'; b.textContent=name;
+    b.addEventListener('click',()=>{ P.f=f; P.k=k; syncUI(); drawMap(); seed(1); });
+    box.appendChild(b);
+  });
+}
+
+// ---------- f/k 参数图谱 ----------
+const mapCv=$('fkmap'), mctx=mapCv.getContext('2d');
+const F0=0, F1=0.1, K0=0.03, K1=0.075;
+function drawMap(){
+  const W=mapCv.width,H=mapCv.height;
+  const img=mctx.createImageData(W,H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const f=F0+(x/W)*(F1-F0), k=K0+(1-y/H)*(K1-K0);
+    // 粗略的"能否成图灵斑图"指示：越靠近存活带越亮
+    const band = Math.exp(-Math.pow((k-(0.04+f*0.35))/0.012,2));
+    const i=(y*W+x)*4;
+    img.data[i]=40+band*120; img.data[i+1]=60+band*150; img.data[i+2]=90+band*160; img.data[i+3]=255;
+  }
+  mctx.putImageData(img,0,0);
+  // 当前点
+  const cx=((P.f-F0)/(F1-F0))*W, cy=(1-(P.k-K0)/(K1-K0))*H;
+  mctx.strokeStyle='#fff'; mctx.lineWidth=1.5;
+  mctx.beginPath(); mctx.arc(cx,cy,5,0,6.28); mctx.stroke();
+  mctx.fillStyle='rgba(255,255,255,.9)'; mctx.fillRect(cx-0.5,0,1,H); mctx.fillRect(0,cy-0.5,W,1);
+}
+mapCv.addEventListener('click',e=>{
+  const r=mapCv.getBoundingClientRect();
+  const x=(e.clientX-r.left)/r.width, y=(e.clientY-r.top)/r.height;
+  P.f=F0+x*(F1-F0); P.k=K0+(1-y)*(K1-K0);
+  syncUI(); drawMap(); seed(1);
+});
+
+// ---------- 启动 ----------
+syncUI(); drawMap(); resize();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
