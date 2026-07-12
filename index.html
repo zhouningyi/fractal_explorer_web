@@ -22,6 +22,62 @@
     display: flex;
     overflow: hidden;
   }
+
+  /* ---------- 左侧文件树 ---------- */
+  #tree {
+    width: 235px;
+    flex: none;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+  }
+  #tree .head { padding: 12px 12px 8px; border-bottom: 1px solid var(--line); }
+  #tree .head h1 { font-size: 14px; font-weight: 600; }
+  #tree .head .sub { color: var(--dim); font-size: 11px; margin: 2px 0 8px; }
+  #search {
+    width: 100%;
+    background: #16181d;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--text);
+    padding: 5px 8px;
+    font-size: 12px;
+    outline: none;
+  }
+  #search:focus { border-color: var(--accent); }
+  #list { flex: 1; overflow-y: auto; padding: 6px 0 30px; }
+  .fold {
+    padding: 4px 10px;
+    cursor: pointer;
+    user-select: none;
+    color: var(--text);
+    font-size: 12.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fold:hover { background: #262a31; }
+  .fold .n { color: var(--dim); font-size: 11px; }
+  .fold .arr { display: inline-block; width: 12px; color: var(--dim); }
+  .file {
+    padding: 3px 10px 3px 26px;
+    cursor: pointer;
+    font-size: 12px;
+    color: #b9bec7;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .file:hover { background: #262a31; }
+  .file.active { background: #2a3f55; color: #fff; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .t0 { background: #4cc38a; }
+  .t1 { background: #e5a13a; }
+  .t2 { background: #565c66; }
+  #legend { padding: 6px 12px; border-top: 1px solid var(--line); color: var(--dim); font-size: 10.5px; line-height: 1.9; }
+
+  /* ---------- 中间画布 ---------- */
   #stage {
     flex: 1;
     display: flex;
@@ -60,6 +116,8 @@
     color: var(--accent);
     z-index: 10;
   }
+
+  /* ---------- 右侧控制面板 ---------- */
   #panel {
     width: 300px;
     flex: none;
@@ -68,13 +126,8 @@
     padding: 14px 16px 40px;
     overflow-y: auto;
   }
-  h1 { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
-  .sub { color: var(--dim); font-size: 11px; margin-bottom: 12px; }
-  .sec {
-    border-top: 1px solid var(--line);
-    padding-top: 10px;
-    margin-top: 12px;
-  }
+  .sec { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 12px; }
+  .sec:first-child { border-top: none; margin-top: 0; padding-top: 0; }
   .sec > b {
     display: block;
     font-size: 11px;
@@ -83,21 +136,10 @@
     color: var(--dim);
     margin-bottom: 8px;
   }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 6px;
-  }
+  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
   .row label { width: 62px; flex: none; color: var(--dim); font-size: 12px; }
   .row input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
-  .row .val {
-    width: 58px;
-    flex: none;
-    text-align: right;
-    font: 11px/1 ui-monospace, monospace;
-    color: var(--text);
-  }
+  .row .val { width: 58px; flex: none; text-align: right; font: 11px/1 ui-monospace, monospace; }
   select, button {
     background: #262a31;
     color: var(--text);
@@ -108,12 +150,12 @@
     cursor: pointer;
   }
   button:hover { border-color: var(--accent); }
-  #palbar {
-    height: 14px;
-    border-radius: 3px;
-    border: 1px solid var(--line);
-    margin-bottom: 8px;
-  }
+  #palbar { height: 16px; border-radius: 3px; border: 1px solid var(--line); margin-bottom: 8px; cursor: copy; }
+  .stop { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .stop input[type=color] { width: 30px; height: 22px; border: none; background: none; padding: 0; cursor: pointer; }
+  .stop input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
+  .stop .pos { width: 30px; text-align: right; font: 10px/1 ui-monospace, monospace; color: var(--dim); }
+  .stop button { padding: 1px 7px; font-size: 11px; }
   #formula {
     font: 10px/1.6 ui-monospace, monospace;
     color: #9fb8cc;
@@ -124,12 +166,30 @@
     white-space: pre-wrap;
     word-break: break-all;
     margin-top: 6px;
+    max-height: 140px;
+    overflow-y: auto;
   }
   #status { color: var(--dim); font-size: 11px; margin-top: 8px; min-height: 16px; }
   .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+  .chk { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12px; }
 </style>
 </head>
 <body>
+
+<div id="tree">
+  <div class="head">
+    <h1>数学的美学世界</h1>
+    <div class="sub">Fractal Explorer 作品 · WebGL</div>
+    <input id="search" type="text" placeholder="搜索文件名…">
+  </div>
+  <div id="list"></div>
+  <div id="legend">
+    <span class="dot t0"></span>精确复现（自定义公式）<br>
+    <span class="dot t1"></span>近似（FuncDisp 恒等替代）<br>
+    <span class="dot t2"></span>内置公式，z²+c 兜底
+  </div>
+</div>
+
 <div id="stage">
   <canvas id="cv"></canvas>
   <img id="ref" alt="参考图">
@@ -137,13 +197,20 @@
 </div>
 
 <div id="panel">
-  <h1>水墨分形</h1>
-  <div class="sub">Fractal Explorer .FRS → WebGL 实时渲染<br>拖入 .frs 载入参数，拖入 .jpg 作对照</div>
-
   <div class="sec">
-    <b>调色板</b>
-    <div id="palbar"></div>
-    <div class="row"><label>密度</label><input type="range" id="density" min="1" max="150" step="0.1"><span class="val" id="density_v"></span></div>
+    <b>渐变</b>
+    <div id="palbar" title="点击可在此位置添加节点"></div>
+    <div class="row">
+      <label>预设</label>
+      <select id="palpreset" style="flex:1"></select>
+    </div>
+    <div id="stops"></div>
+    <div class="btns">
+      <button id="addstop">＋节点</button>
+      <button id="randpal">随机渐变</button>
+      <label class="chk"><input type="checkbox" id="animate"> 流动</label>
+    </div>
+    <div class="row" style="margin-top:8px"><label>密度</label><input type="range" id="density" min="0.1" max="80" step="0.1"><span class="val" id="density_v"></span></div>
     <div class="row"><label>偏移</label><input type="range" id="offset" min="0" max="360" step="1"><span class="val" id="offset_v"></span></div>
     <div class="row"><label>映射</label>
       <select id="mapmode" style="flex:1">
@@ -162,9 +229,7 @@
     <div class="btns">
       <button id="resetview">复位视图</button>
       <button id="savepng">保存 PNG</button>
-      <label style="display:inline-flex;align-items:center;gap:4px;color:var(--dim)">
-        <input type="checkbox" id="showref"> 对照图
-      </label>
+      <label class="chk"><input type="checkbox" id="showref"> 对照图</label>
     </div>
   </div>
 
@@ -180,70 +245,14 @@
   </div>
 </div>
 
+<script src="presets.js"></script>
 <script>
-// ======================= 内置预设：133-14.FRS 原文 =======================
-const PRESET_FRS = `[DrawSize]
-X_Size=800
-Y_Size=533
-[Fractal]
-X_Coord=-2.1585089952402145
-Y_Coord=6.73708805515472746
-W_Coord=6.39149499113232086
-P1real=-0.119999997317790985
-P1imag=-0.300000011920928955
-P2real=0.209999993443489075
-P2imag=-2.20000004768371582
-P3real=-0.27000001072883606
-P3imag=2
-P4real=-0.689999997615814209
-P4imag=-0.300000011920928955
-PJreal=1
-PJimag=0.5
-Rotation_free=-84
-BailOut=400
-JulieSet=1
-MaxIter=350
-[UserFrm]
-StringCount=6
-Str0=var t: Double;
-Str1=Begin
-Str2=t:=x;
-Str3=x:=x-p1r*sin(y+P1i*cos(p1i*t+y)+ci)-p2r*sin(y+P2i*cos(p2i*t)+ci);
-Str4=y:=y-p3r*cos(t+P3i*sin(P3i*t*y)+Ci)-P4r*cos(t+P4i*cos(P4i*t)+Ci);
-Str5=End;
-[Colors]
-Palette type=99
-UFDensity=74.4199981689453125
-UFmappingMode=4
-InfinityRed=0
-InfinityGreen=0
-InfinityBlue=0
-[UF palette]
-Count=4
-Node0x=41
-Node0r=217
-Node0g=168
-Node0b=114
-Node1x=108
-Node1r=0
-Node1g=0
-Node1b=0
-Node2x=232
-Node2r=87
-Node2g=179
-Node2b=255
-Node3x=359
-Node3r=255
-Node3g=255
-Node3b=255
-`;
-
 // ======================= FRS 解析 =======================
 function parseFRS(text) {
   const sections = {};
   let cur = null;
   for (let raw of text.split(/\r?\n/)) {
-    const line = raw.replace(/ /g, ' ').trim();
+    const line = raw.replace(/[\u00a0\u00ff\ufffd]/g, ' ').trim();
     if (!line) continue;
     const m = line.match(/^\[(.+)\]$/);
     if (m) { cur = m[1].toLowerCase(); sections[cur] = {}; continue; }
@@ -259,52 +268,70 @@ function num(sec, key, dflt) {
   return Number.isFinite(f) ? f : dflt;
 }
 
-// Pascal 公式 → GLSL
+// ======================= Pascal 公式 → GLSL =======================
+// 支持：标量 sin/cos/tan/sqrt/arctan/arcsin/ln/exp/sqr、
+// TComplex 变量、MakeComplex、SetResult；FuncDisp 以恒等替代（近似）。
 function translateFormula(uf) {
-  const count = parseInt(uf.stringcount || '0');
+  const count = parseInt((uf && uf.stringcount) || '0');
   let src = [];
   for (let i = 0; i < count; i++) src.push(uf['str' + i] || '');
-  src = src.join('\n').replace(/ /g, ' ');
+  src = src.join('\n').replace(/[^\x20-\x7e\n]/g, ' ');   // FE 用 \xa0/\xff 等字节填充，全部清洗
 
-  const vars = new Set(['t']);
-  const vm = src.match(/var\s+([^:]+):/i);
-  if (vm) vm[1].split(',').forEach(v => { v = v.trim().toLowerCase(); if (v) vars.add(v); });
+  let approx = false;
 
-  const bm = src.match(/begin([\s\S]*?)end/i);
-  let body = (bm ? bm[1] : src).toLowerCase()
+  // 变量声明（可多行 var，类型 Double/TComplex）
+  const scalars = new Set(['t']), complexes = new Set();
+  for (const m of src.matchAll(/var\s+([^:]+):\s*(\w+)/gi)) {
+    const names = m[1].split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+    const isC = /complex/i.test(m[2]);
+    names.forEach(v => (isC ? complexes : scalars).add(v));
+  }
+
+  const bm = src.match(/begin([\s\S]*)end\s*;?\s*$/i);
+  let body = (bm ? bm[1] : src)
+    .replace(/\/\/[^\n]*/g, '')          // 注释
+    .toLowerCase()
     .replace(/:=/g, '=')
     .replace(/\bln\s*\(/g, 'log(')
     .replace(/\barctan\s*\(/g, 'atan(')
-    .replace(/(?<![\w.])(\d+)(?![\w.])/g, '$1.0');  // 整数字面量 → float
+    .replace(/\barcsin\s*\(/g, 'asin(')
+    .replace(/\bmakecomplex\s*\(/g, 'vec2(')
+    .replace(/(?<![\w.])(\d+)(?![\w.eE])/g, '$1.0');   // 整数字面量 → float
 
-  const stmts = body.split(';').map(s => s.trim()).filter(Boolean).map(s => '    ' + s + ';');
-  const decls = [...vars].filter(v => !['x','y','cr','ci'].includes(v))
-    .map(v => '  float ' + v + ' = 0.0;').join('\n');
-  return { decls, code: stmts.join('\n'), pretty: stmts.map(s => s.trim()).join('\n') };
+  const stmts = [];
+  for (let s of body.split(';')) {
+    s = s.trim();
+    if (!s) continue;
+    if (/^funcdisp\b/.test(s)) { approx = true; continue; }        // 恒等替代
+    const sr = s.match(/^setresult\s*\(\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*\)$/);
+    if (sr) { stmts.push(`    ${sr[1]} = ${sr[3]}.x;`, `    ${sr[2]} = ${sr[3]}.y;`); continue; }
+    stmts.push('    ' + s + ';');
+  }
+
+  const decls = [
+    ...[...scalars].filter(v => !['x','y','cr','ci'].includes(v)).map(v => `  float ${v} = 0.0;`),
+    ...[...complexes].map(v => `  vec2 ${v} = vec2(0.0);`),
+  ].join('\n');
+
+  return { decls, code: stmts.join('\n'), pretty: stmts.map(s => s.trim()).join('\n'), approx };
 }
 
-// ======================= 调色板（UF palette, 0..359 循环） =======================
-function buildPalette(sec) {
-  const n = parseInt((sec && sec.count) || '0');
-  let nodes = [];
-  for (let i = 0; i < n; i++) {
-    nodes.push({
-      x: num(sec, 'node' + i + 'x', 0),
-      r: num(sec, 'node' + i + 'r', 0),
-      g: num(sec, 'node' + i + 'g', 0),
-      b: num(sec, 'node' + i + 'b', 0),
-    });
-  }
-  if (!nodes.length) nodes = [{x:0,r:0,g:0,b:0},{x:180,r:255,g:255,b:255}];
-  nodes.sort((a, b) => a.x - b.x);
+const FALLBACK = {   // 内置公式兜底：z² + c
+  decls: '  float t = 0.0;',
+  code: '    t = x*x - y*y + cr;\n    y = 2.0*x*y + ci;\n    x = t;',
+  pretty: '// 内置公式未实现，以 z²+c 代替\nt = x*x - y*y + cr;\ny = 2.0*x*y + ci;\nx = t;',
+  approx: false,
+};
 
-  const N = 360;
-  const data = new Uint8Array(N * 4);
+// ======================= 调色板 =======================
+// 节点数组 [{x:0..359, r,g,b}] 是唯一事实来源（可编辑）
+function nodesToData(nodes) {
+  const N = 360, data = new Uint8Array(N * 4);
+  const ns = [...nodes].sort((a, b) => a.x - b.x);
   for (let i = 0; i < N; i++) {
-    // 找两侧节点（循环）
-    let a = nodes[nodes.length - 1], b = nodes[0], ax = a.x - N, bx = b.x;
-    for (let k = 0; k < nodes.length; k++) {
-      if (nodes[k].x <= i) { a = nodes[k]; ax = a.x; b = nodes[(k+1) % nodes.length]; bx = (k+1 < nodes.length) ? b.x : b.x + N; }
+    let a = ns[ns.length - 1], b = ns[0], ax = a.x - N, bx = b.x;
+    for (let k = 0; k < ns.length; k++) {
+      if (ns[k].x <= i) { a = ns[k]; ax = a.x; b = ns[(k + 1) % ns.length]; bx = (k + 1 < ns.length) ? b.x : b.x + N; }
     }
     const f = (bx === ax) ? 0 : (i - ax) / (bx - ax);
     data[i*4]   = Math.round(a.r + (b.r - a.r) * f);
@@ -314,6 +341,51 @@ function buildPalette(sec) {
   }
   return data;
 }
+
+// 从 FRS 提取节点；非 UF 类型近似为三角波标准调色板再采样成节点
+function paletteFromFRS(sec) {
+  const type = num(sec['colors'] || {}, 'palette type', 99);
+  const up = sec['uf palette'];
+  if (type === 99 && up) {
+    const n = parseInt(up.count || '0');
+    const nodes = [];
+    for (let i = 0; i < n; i++) {
+      nodes.push({
+        x: num(up, `node${i}x`, 0),
+        r: num(up, `node${i}r`, 0),
+        g: num(up, `node${i}g`, 0),
+        b: num(up, `node${i}b`, 0),
+      });
+    }
+    if (nodes.length >= 2) return { nodes, exact: true };
+  }
+  // 标准调色板近似：c(i) = 三角波(i*step + shift)
+  const sp = sec['standart palette'] || {};
+  const tri = v => { v = ((v % 512) + 512) % 512; return v < 256 ? v : 511 - v; };
+  const nodes = [];
+  for (let i = 0; i < 360; i += 30) {
+    nodes.push({
+      x: i,
+      r: tri(i * num(sp, 'redstep', 5)   + num(sp, 'redshift', 0) * 2),
+      g: tri(i * num(sp, 'greenstep', 5) + num(sp, 'greenshift', 0) * 2),
+      b: tri(i * num(sp, 'bluestep', 5)  + num(sp, 'blueshift', 0) * 2),
+    });
+  }
+  return { nodes, exact: false };
+}
+
+// 渐变预设库
+const PAL_LIB = [
+  ['原作（来自 FRS）', null],
+  ['水墨',   [{x:0,r:250,g:250,b:246},{x:90,r:120,g:124,b:130},{x:180,r:20,g:22,b:26},{x:270,r:160,g:164,b:168}]],
+  ['松烟',   [{x:41,r:217,g:168,b:114},{x:108,r:30,g:20,b:12},{x:232,r:196,g:150,b:96},{x:359,r:255,g:250,b:240}]],
+  ['青花',   [{x:0,r:245,g:248,b:252},{x:120,r:30,g:60,b:140},{x:220,r:10,g:20,b:60},{x:320,r:130,g:170,b:220}]],
+  ['黛山',   [{x:0,r:225,g:232,b:236},{x:100,r:90,g:110,b:125},{x:200,r:25,g:35,b:48},{x:300,r:150,g:175,b:190}]],
+  ['朱砂',   [{x:0,r:248,g:242,b:232},{x:110,r:180,g:40,b:30},{x:220,r:25,g:12,b:12},{x:320,r:230,g:120,b:80}]],
+  ['落霞',   [{x:0,r:40,g:20,b:60},{x:100,r:200,g:80,b:40},{x:200,r:255,g:200,b:90},{x:300,r:255,g:245,b:220}]],
+  ['翡翠',   [{x:0,r:240,g:248,b:242},{x:110,r:30,g:140,b:90},{x:220,r:8,g:30,b:20},{x:320,r:140,g:210,b:170}]],
+  ['深海',   [{x:0,r:200,g:230,b:255},{x:100,r:40,g:100,b:180},{x:210,r:8,g:15,b:40},{x:310,r:90,g:190,b:220}]],
+];
 
 // ======================= WebGL =======================
 const cv = document.getElementById('cv');
@@ -393,7 +465,8 @@ function compile(decls, code) {
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
 }
 
-function uploadPalette(data) {
+function uploadPalette() {
+  const data = nodesToData(S.palNodes);
   if (!palTex) palTex = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, palTex);
@@ -402,22 +475,24 @@ function uploadPalette(data) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  // 调色板预览条
   let stops = [];
-  for (let i = 0; i < 360; i += 10) stops.push(`rgb(${data[i*4]},${data[i*4+1]},${data[i*4+2]}) ${(i/3.6).toFixed(1)}%`);
+  for (let i = 0; i < 360; i += 6) stops.push(`rgb(${data[i*4]},${data[i*4+1]},${data[i*4+2]}) ${(i/3.6).toFixed(1)}%`);
   document.getElementById('palbar').style.background = `linear-gradient(90deg, ${stops.join(',')})`;
 }
 
 // ======================= 状态 =======================
 const S = {
   center: [0, 0], scale: 4, rot: 0,
-  density: 74.42, offset: 0, mapmode: 0,
+  density: 9.3, offset: 0, mapmode: 0,
   maxIter: 350, bailout: 400,
   julia: true, cval: [1, 0.5],
   inside: [0, 0, 0],
   params: { p1r:0, p1i:0, p2r:0, p2i:0, p3r:0, p3i:0, p4r:0, p4i:0 },
   aspect: 533 / 800,
-  home: null,   // 复位用
+  home: null,
+  palNodes: [{x:0,r:0,g:0,b:0},{x:180,r:255,g:255,b:255}],
+  frsNodes: null,     // 原作调色板（供"原作"预设恢复）
+  animate: false,
 };
 
 function loadFRS(text, name) {
@@ -441,21 +516,38 @@ function loadFRS(text, name) {
     S.params[k+'r'] = num(fr, k + 'real', 0);
     S.params[k+'i'] = num(fr, k + 'imag', 0);
   }
-  // FE 的调色板步进：UFDensity / IterChanging（观察拟合，见 133-14 对照）
+  // FE 的调色板步进：UFDensity / IterChanging（观察拟合，见 README）
   S.density = num(co, 'ufdensity', 74.42) / Math.max(1, num(co, 'iterchanging', 8));
   S.offset = 0;
   S.inside = [num(co,'infinityred',0)/255, num(co,'infinitygreen',0)/255, num(co,'infinityblue',0)/255];
   S.home = { center: [...S.center], scale: S.scale, rot: S.rot };
 
-  const { decls, code, pretty } = translateFormula(sec['userfrm'] || { stringcount: '0' });
-  try {
-    compile(decls, code || '    x = x; y = y;');
-    document.getElementById('status').textContent = '✓ 已载入 ' + (name || '内置预设 133-14');
-  } catch (e) {
-    document.getElementById('status').textContent = '⚠ 着色器编译失败: ' + e.message;
+  const notes = [];
+  let tf;
+  if (sec['userfrm'] && parseInt(sec['userfrm'].stringcount || '0') > 0) {
+    tf = translateFormula(sec['userfrm']);
+    if (tf.approx) notes.push('FuncDisp 以恒等替代（近似）');
+  } else {
+    tf = FALLBACK;
+    notes.push(`内置公式 #${num(fr,'function1',0)} 未实现，以 z²+c 代替`);
   }
-  document.getElementById('formula').textContent = pretty || '(无公式)';
-  uploadPalette(buildPalette(sec['uf palette']));
+
+  const pal = paletteFromFRS(sec);
+  if (!pal.exact) notes.push('调色板为近似三角波');
+  S.palNodes = pal.nodes.map(n => ({...n}));
+  S.frsNodes = pal.nodes.map(n => ({...n}));
+  document.getElementById('palpreset').value = '0';
+
+  try {
+    compile(tf.decls, tf.code);
+    document.getElementById('status').textContent =
+      (notes.length ? '≈ ' : '✓ ') + '已载入 ' + (name || '') + (notes.length ? ' — ' + notes.join('；') : '');
+  } catch (e) {
+    document.getElementById('status').textContent = '⚠ ' + name + ' 着色器编译失败: ' + e.message;
+  }
+  document.getElementById('formula').textContent = tf.pretty || '(无公式)';
+  uploadPalette();
+  buildStopEditor();
   syncUI();
   buildParamSliders();
   resize();
@@ -504,7 +596,146 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-// ======================= 控件 =======================
+// ======================= 文件树 =======================
+const listEl = document.getElementById('list');
+let activeEl = null;
+
+function buildTree(filter) {
+  listEl.innerHTML = '';
+  PRESETS.forEach((grp, gi) => {
+    const files = filter
+      ? grp.files.filter(f => f.name.toLowerCase().includes(filter) || grp.folder.toLowerCase().includes(filter))
+      : grp.files;
+    if (!files.length) return;
+    const fd = document.createElement('div');
+    fd.className = 'fold';
+    const open = !!filter || grp.folder === '133 水墨';
+    fd.innerHTML = `<span class="arr">${open ? '▾' : '▸'}</span>${grp.folder} <span class="n">(${files.length})</span>`;
+    listEl.appendChild(fd);
+    const box = document.createElement('div');
+    box.style.display = open ? '' : 'none';
+    listEl.appendChild(box);
+    fd.addEventListener('click', () => {
+      const show = box.style.display === 'none';
+      box.style.display = show ? '' : 'none';
+      fd.querySelector('.arr').textContent = show ? '▾' : '▸';
+    });
+    files.forEach(f => {
+      const el = document.createElement('div');
+      el.className = 'file';
+      el.innerHTML = `<span class="dot t${f.tier}"></span>${f.name}`;
+      el.addEventListener('click', () => {
+        if (activeEl) activeEl.classList.remove('active');
+        activeEl = el;
+        el.classList.add('active');
+        loadFRS(f.frs, grp.folder + '/' + f.name);
+      });
+      box.appendChild(el);
+    });
+  });
+}
+document.getElementById('search').addEventListener('input', e => buildTree(e.target.value.trim().toLowerCase()));
+
+// ======================= 渐变控件 =======================
+const palSel = document.getElementById('palpreset');
+PAL_LIB.forEach(([label], i) => {
+  const o = document.createElement('option');
+  o.value = i;
+  o.textContent = label;
+  palSel.appendChild(o);
+});
+palSel.addEventListener('change', () => {
+  const i = parseInt(palSel.value);
+  const nodes = i === 0 ? S.frsNodes : PAL_LIB[i][1];
+  if (nodes) S.palNodes = nodes.map(n => ({...n}));
+  uploadPalette();
+  buildStopEditor();
+  render();
+});
+
+const hex = n => '#' + [n.r, n.g, n.b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+
+function buildStopEditor() {
+  const box = document.getElementById('stops');
+  box.innerHTML = '';
+  const ns = [...S.palNodes].sort((a, b) => a.x - b.x);
+  ns.forEach(node => {
+    const row = document.createElement('div');
+    row.className = 'stop';
+    row.innerHTML = `<input type="color" value="${hex(node)}">
+      <input type="range" min="0" max="359" step="1" value="${node.x}">
+      <span class="pos">${node.x}</span><button title="删除">×</button>`;
+    const [colI, posI] = row.querySelectorAll('input');
+    row.querySelector('input[type=color]').addEventListener('input', () => {
+      const v = colI.value;
+      node.r = parseInt(v.slice(1,3),16); node.g = parseInt(v.slice(3,5),16); node.b = parseInt(v.slice(5,7),16);
+      uploadPalette(); render();
+    });
+    posI.addEventListener('input', () => {
+      node.x = parseInt(posI.value);
+      row.querySelector('.pos').textContent = node.x;
+      uploadPalette(); render();
+    });
+    row.querySelector('button').addEventListener('click', () => {
+      if (S.palNodes.length <= 2) return;
+      S.palNodes.splice(S.palNodes.indexOf(node), 1);
+      uploadPalette(); buildStopEditor(); render();
+    });
+    box.appendChild(row);
+  });
+}
+
+document.getElementById('addstop').addEventListener('click', () => addStopAt(Math.floor(Math.random() * 360)));
+document.getElementById('palbar').addEventListener('click', e => {
+  const r = e.target.getBoundingClientRect();
+  addStopAt(Math.round((e.clientX - r.left) / r.width * 359));
+});
+function addStopAt(x) {
+  const data = nodesToData(S.palNodes);
+  const i = Math.max(0, Math.min(359, x));
+  S.palNodes.push({ x: i, r: data[i*4], g: data[i*4+1], b: data[i*4+2] });
+  uploadPalette(); buildStopEditor(); render();
+}
+
+document.getElementById('randpal').addEventListener('click', () => {
+  const k = 3 + Math.floor(Math.random() * 3);
+  const baseH = Math.random() * 360;
+  const nodes = [];
+  for (let i = 0; i < k; i++) {
+    const h = (baseH + i * (360 / k) * (0.4 + Math.random() * 0.6)) % 360;
+    const s = 0.25 + Math.random() * 0.65;
+    const l = i % 2 ? 0.15 + Math.random() * 0.25 : 0.6 + Math.random() * 0.35;
+    const [r, g, b] = hsl2rgb(h, s, l);
+    nodes.push({ x: Math.floor(i * 360 / k), r, g, b });
+  }
+  S.palNodes = nodes;
+  palSel.value = '';
+  uploadPalette(); buildStopEditor(); render();
+});
+function hsl2rgb(h, s, l) {
+  const f = n => {
+    const k = (n + h / 30) % 12;
+    return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return [f(0), f(8), f(4)];
+}
+
+// 渐变流动动画
+let animT = null;
+document.getElementById('animate').addEventListener('change', e => {
+  S.animate = e.target.checked;
+  if (S.animate && animT === null) tick();
+  if (!S.animate && animT !== null) { cancelAnimationFrame(animT); animT = null; }
+});
+function tick() {
+  S.offset = (S.offset + 0.6) % 360;
+  document.getElementById('offset').value = S.offset;
+  document.getElementById('offset_v').textContent = S.offset.toFixed(0);
+  render();
+  animT = S.animate ? requestAnimationFrame(tick) : null;
+}
+
+// ======================= 通用控件 =======================
 const $ = id => document.getElementById(id);
 const sliders = [
   ['density', v => S.density = v, () => S.density, v => v.toFixed(1)],
@@ -532,8 +763,8 @@ $('mapmode').addEventListener('change', e => { S.mapmode = parseInt(e.target.val
 function buildParamSliders() {
   const box = $('params');
   box.innerHTML = '';
-  const entries = Object.entries(S.params).concat([['cr', S.cval[0]], ['ci', S.cval[1]]]);
-  for (const [k] of entries) {
+  const keys = Object.keys(S.params).concat(['cr', 'ci']);
+  for (const k of keys) {
     const get = () => k === 'cr' ? S.cval[0] : k === 'ci' ? S.cval[1] : S.params[k];
     const set = v => { if (k === 'cr') S.cval[0] = v; else if (k === 'ci') S.cval[1] = v; else S.params[k] = v; };
     const v0 = get();
@@ -574,7 +805,6 @@ window.addEventListener('mousemove', e => {
   drag = [e.clientX, e.clientY];
   const k = S.scale / cv.clientWidth;
   const ca = Math.cos(S.rot), sa = Math.sin(S.rot);
-  // 屏幕位移 → 旋转后的平面位移（y 翻转）
   const px = -dx * k, py = dy * k;
   S.center[0] += ca * px - sa * py;
   S.center[1] += sa * px + ca * py;
@@ -612,7 +842,19 @@ window.addEventListener('drop', e => {
 });
 
 // ======================= 启动 =======================
-loadFRS(PRESET_FRS, null);
+buildTree('');
+// 默认载入 133 水墨/133-14
+(() => {
+  const g = PRESETS.find(g => g.folder === '133 水墨');
+  const f = g && g.files.find(f => /^133-14\.frs$/i.test(f.name));
+  if (f) {
+    loadFRS(f.frs, '133 水墨/133-14.FRS');
+    const idx = [...document.querySelectorAll('.file')].find(el => el.textContent.includes('133-14.FRS'));
+    if (idx) { idx.classList.add('active'); activeEl = idx; idx.scrollIntoView({block:'center'}); }
+  } else if (PRESETS.length) {
+    loadFRS(PRESETS[0].files[0].frs, PRESETS[0].files[0].name);
+  }
+})();
 </script>
 </body>
 </html>
