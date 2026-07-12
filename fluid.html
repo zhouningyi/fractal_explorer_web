@@ -46,14 +46,21 @@
 
   <div class="sec">
     <b>显示 / 控制</b>
-    <div class="row"><label>显示</label>
-      <select id="view" style="flex:1"><option value="0">染料</option><option value="1">速度场</option></select>
+    <div class="row"><label>可视化</label>
+      <select id="view" style="flex:1">
+        <option value="1">蓝橙棋盘（卷曲纹理）</option>
+        <option value="2">蓝橙条纹</option>
+        <option value="3">色轮</option>
+        <option value="0">彩色墨水</option>
+        <option value="9">速度场</option>
+      </select>
     </div>
     <div class="btns">
-      <label class="chk"><input type="checkbox" id="auto" checked> 自动喷射</label>
+      <label class="chk"><input type="checkbox" id="auto" checked> 自动搅动</label>
       <label class="chk"><input type="checkbox" id="bloom"> 高亮</label>
     </div>
     <div class="btns">
+      <button id="restamp">重新盖章</button>
       <button id="splash">泼一团</button>
       <button id="clear">清空</button>
       <button id="savepng">保存 PNG</button>
@@ -97,6 +104,15 @@ const SRC={
   splat: fs(`uniform sampler2D tgt;uniform vec2 point;uniform vec3 color;uniform float radius,aspect;
     void main(){ vec2 p=uv-point; p.x*=aspect; float b=exp(-dot(p,p)/radius);
       o=vec4(texture(tgt,uv).xyz + b*color, 1.0); }`),
+  pattern: fs(`uniform int pat;uniform float aspect;
+    void main(){ vec2 p=uv; p.x*=aspect;
+      vec3 c;
+      if(pat==1){ float cx=step(0.5,fract(p.x*11.0)), cy=step(0.5,fract(p.y*11.0));
+        c = mix(vec3(0.06,0.22,0.85), vec3(1.0,0.55,0.08), abs(cx-cy)); }          // 蓝橙棋盘
+      else if(pat==2){ float s=step(0.5,fract(p.y*22.0));
+        c = mix(vec3(0.05,0.12,0.5), vec3(1.0,0.68,0.15), s); }                    // 蓝橙条纹
+      else { float a=atan(uv.y-0.5,uv.x-0.5); c=0.5+0.5*cos(a+vec3(0.0,2.1,4.2)); }// 色轮
+      o=vec4(c,1.0); }`),
   display: fs(`uniform sampler2D dye,vel;uniform int mode;uniform float bloom;
     vec3 hsv(float h){ vec3 k=vec3(1.,2./3.,1./3.); return clamp(abs(fract(h+k)*6.-3.)-1.,0.,1.); }
     void main(){ if(mode==1){ vec2 v=texture(vel,uv).xy; float s=length(v)*0.02; o=vec4(hsv(atan(v.y,v.x)/6.2831+0.5)*clamp(s,0.,1.),1.); }
@@ -136,10 +152,10 @@ function use(p){ gl.useProgram(p); gl.uniform2f(gl.getUniformLocation(p,'texel')
 function target(fbo){ gl.bindFramebuffer(gl.FRAMEBUFFER,fbo?fbo.f:null); gl.viewport(0,0,fbo?W:cv.width,fbo?H:cv.height); }
 
 // ---------- 参数 ----------
-const P={ iter:30, curl:24, velDiss:0.996, dyeDiss:0.985, force:6500, radius:0.2, view:0, auto:true, bloom:false };
+const P={ iter:30, curl:28, velDiss:0.997, dyeDiss:0.985, force:6500, radius:0.2, view:1, auto:true, bloom:false };
 const DT=0.016;
 
-function splat(px,py,dx,dy,col){
+function splat(px,py,dx,dy,col,dyeOn){
   use(PR.splat);
   target(vel.write());
   bindTex(0,vel.read().t); gl.uniform1i(gl.getUniformLocation(PR.splat,'tgt'),0);
@@ -148,11 +164,21 @@ function splat(px,py,dx,dy,col){
   gl.uniform1f(gl.getUniformLocation(PR.splat,'radius'),P.radius*0.01);
   gl.uniform3f(gl.getUniformLocation(PR.splat,'color'),dx,dy,0);
   draw(); vel.swap();
-  target(dye.write());
-  bindTex(0,dye.read().t); gl.uniform1i(gl.getUniformLocation(PR.splat,'tgt'),0);
-  gl.uniform3f(gl.getUniformLocation(PR.splat,'color'),col[0],col[1],col[2]);
-  draw(); dye.swap();
+  if(dyeOn){
+    target(dye.write());
+    bindTex(0,dye.read().t); gl.uniform1i(gl.getUniformLocation(PR.splat,'tgt'),0);
+    gl.uniform3f(gl.getUniformLocation(PR.splat,'color'),col[0],col[1],col[2]);
+    draw(); dye.swap();
+  }
 }
+// 把一张清晰图案盖进染料场（随后被流场卷曲 = Karl Sims 的 tracer image）
+function seedPattern(pat){
+  use(PR.pattern);
+  gl.uniform1i(gl.getUniformLocation(PR.pattern,'pat'),pat);
+  gl.uniform1f(gl.getUniformLocation(PR.pattern,'aspect'),W/H);
+  for(const fb of [dye.read(),dye.write()]){ target(fb); draw(); }
+}
+const texMode = () => P.view>=1 && P.view<=3;   // dye 承载被卷曲的图案
 
 function step(){
   // curl -> vorticity
@@ -182,7 +208,7 @@ function step(){
   use(PR.advect); target(dye.write());
   bindTex(0,dye.read().t); bindTex(1,vel.read().t);
   gl.uniform1i(gl.getUniformLocation(PR.advect,'src'),0); gl.uniform1i(gl.getUniformLocation(PR.advect,'vel'),1);
-  gl.uniform1f(gl.getUniformLocation(PR.advect,'dt'),DT); gl.uniform1f(gl.getUniformLocation(PR.advect,'diss'),P.dyeDiss);
+  gl.uniform1f(gl.getUniformLocation(PR.advect,'dt'),DT); gl.uniform1f(gl.getUniformLocation(PR.advect,'diss'),texMode()?0.997:P.dyeDiss);
   draw(); dye.swap();
 }
 
@@ -190,7 +216,7 @@ function render(){
   gl.useProgram(PR.display); target(null);
   bindTex(0,dye.read().t); bindTex(1,vel.read().t);
   gl.uniform1i(gl.getUniformLocation(PR.display,'dye'),0); gl.uniform1i(gl.getUniformLocation(PR.display,'vel'),1);
-  gl.uniform1i(gl.getUniformLocation(PR.display,'mode'),P.view); gl.uniform1f(gl.getUniformLocation(PR.display,'bloom'),P.bloom?1:0);
+  gl.uniform1i(gl.getUniformLocation(PR.display,'mode'),P.view===9?1:0); gl.uniform1f(gl.getUniformLocation(PR.display,'bloom'),P.bloom?1:0);
   draw();
 }
 
@@ -204,14 +230,14 @@ let pointer=null, lastAuto=0, autoAngle=0;
 function toUV(e){ const r=cv.getBoundingClientRect(); return [(e.clientX-r.left)/r.width, 1-(e.clientY-r.top)/r.height]; }
 cv.addEventListener('mousedown',e=>{ pointer={uv:toUV(e),col:nextColor()}; });
 window.addEventListener('mousemove',e=>{ if(!pointer)return; const uv=toUV(e); const dx=(uv[0]-pointer.uv[0])*P.force, dy=(uv[1]-pointer.uv[1])*P.force;
-  splat(uv[0],uv[1],dx,dy,pointer.col); pointer.uv=uv; });
+  splat(uv[0],uv[1],dx,dy,pointer.col, P.view===0); pointer.uv=uv; });
 window.addEventListener('mouseup',()=>pointer=null);
 
 function loop(t){
   if(P.auto && !pointer && t-lastAuto>180){ lastAuto=t; autoAngle+=0.6;
     const cx=0.5+0.28*Math.cos(autoAngle), cy=0.5+0.28*Math.sin(autoAngle*1.3);
     const dx=Math.cos(autoAngle*2)*P.force*0.6, dy=Math.sin(autoAngle*2)*P.force*0.6;
-    splat(cx,cy,dx,dy,nextColor()); }
+    splat(cx,cy,dx,dy,nextColor(), P.view===0); }
   step(); render();
   frames++; acc+=t-last; last=t;
   if(acc>500){ $('fps').textContent=(frames*1000/acc).toFixed(0)+' fps · '+W+'×'+H; frames=0;acc=0; }
@@ -223,11 +249,12 @@ let frames=0,acc=0,last=0;
 const sl=[['iter',0],['curl',0],['velDiss',3],['dyeDiss',3],['force',0],['radius',2]];
 for(const [id,d] of sl){ $(id).addEventListener('input',e=>{P[id]=parseFloat(e.target.value);$(id+'_v').textContent=P[id].toFixed(d);}); }
 function syncUI(){ for(const [id,d] of sl){ $(id).value=P[id]; $(id+'_v').textContent=P[id].toFixed(d); } }
-$('view').addEventListener('change',e=>P.view=parseInt(e.target.value));
+$('view').addEventListener('change',e=>{ P.view=parseInt(e.target.value); if(texMode()) seedPattern(P.view); });
+$('restamp').addEventListener('click',()=>{ seedPattern(texMode()?P.view:1); });
 $('auto').addEventListener('change',e=>P.auto=e.target.checked);
 $('bloom').addEventListener('change',e=>P.bloom=e.target.checked);
 $('splash').addEventListener('click',()=>{ for(let i=0;i<6;i++){ const a=Math.random()*6.28,r=Math.random()*0.3;
-  splat(0.5+r*Math.cos(a),0.5+r*Math.sin(a),(Math.random()-0.5)*P.force*2,(Math.random()-0.5)*P.force*2,nextColor()); } });
+  splat(0.5+r*Math.cos(a),0.5+r*Math.sin(a),(Math.random()-0.5)*P.force*2,(Math.random()-0.5)*P.force*2,nextColor(), P.view===0); } });
 $('clear').addEventListener('click',()=>{ for(const fb of [vel.read(),vel.write(),dye.read(),dye.write()]){ gl.bindFramebuffer(gl.FRAMEBUFFER,fb.f); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); } });
 $('savepng').addEventListener('click',()=>{ render(); const a=document.createElement('a'); a.download='fluid.png'; a.href=cv.toDataURL('image/png'); a.click(); });
 
@@ -236,6 +263,7 @@ function resize(){
   cv.width=Math.round(cv.clientWidth*dpr); cv.height=Math.round(cv.clientHeight*dpr);
   const cap=512, sc=Math.min(1,cap/Math.max(cv.clientWidth,cv.clientHeight));
   alloc(Math.max(64,Math.round(cv.clientWidth*sc)), Math.max(64,Math.round(cv.clientHeight*sc)));
+  if(texMode()) seedPattern(P.view);   // 分配后盖章初始图案
 }
 window.addEventListener('resize',()=>resize());
 
