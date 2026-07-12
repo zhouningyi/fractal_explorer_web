@@ -677,6 +677,7 @@ function buildTree(filter) {
         activeEl = el;
         el.classList.add('active');
         loadFRS(f.frs, grp.folder + '/' + f.name);
+        flushSession();   // 切换作品立即持久化，避免防抖窗口内刷新丢失
       });
       box.appendChild(el);
     });
@@ -934,24 +935,33 @@ $('revertformula').addEventListener('click', () => {
 // ======================= 会话记忆（localStorage） =======================
 const STORE_KEY = 'fractal.session.v1';
 let saveT = null;
-function saveSession() {
-  clearTimeout(saveT);
-  saveT = setTimeout(() => {
-    if (!S.lastFRS) return;
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({
-        frs: S.lastFRS.text, name: S.lastFRS.name,
-        over: {
-          center: S.center, scale: S.scale, rot: S.rot,
-          density: S.density, offset: S.offset, mapmode: S.mapmode,
-          maxIter: S.maxIter, bailout: S.bailout,
-          params: S.params, cval: S.cval,
-          palNodes: S.palNodes, palSel: S.palSelKey, formula: $('formula').value,
-        },
-      }));
-    } catch (e) { /* 隐私模式等场景下静默 */ }
-  }, 500);
+function writeSession() {
+  if (!S.lastFRS) return;
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      frs: S.lastFRS.text, name: S.lastFRS.name,
+      over: {
+        center: S.center, scale: S.scale, rot: S.rot,
+        density: S.density, offset: S.offset, mapmode: S.mapmode,
+        maxIter: S.maxIter, bailout: S.bailout,
+        params: S.params, cval: S.cval,
+        palNodes: S.palNodes, palSel: S.palSelKey, formula: $('formula').value,
+      },
+    }));
+  } catch (e) { /* 隐私模式等场景下静默 */ }
 }
+function saveSession() {           // 防抖：连续拖动时避免频繁写入
+  clearTimeout(saveT);
+  saveT = setTimeout(writeSession, 500);
+}
+function flushSession() {          // 立即写入：切换作品 / 页面卸载时不丢
+  clearTimeout(saveT);
+  writeSession();
+}
+window.addEventListener('beforeunload', flushSession);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushSession();
+});
 
 function restoreSession() {
   let saved = null;
