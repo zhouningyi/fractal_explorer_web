@@ -157,18 +157,20 @@
   .stop .pos { width: 30px; text-align: right; font: 10px/1 ui-monospace, monospace; color: var(--dim); }
   .stop button { padding: 1px 7px; font-size: 11px; }
   #formula {
-    font: 10px/1.6 ui-monospace, monospace;
+    font: 10.5px/1.6 ui-monospace, monospace;
     color: #9fb8cc;
     background: #16181d;
     border: 1px solid var(--line);
     border-radius: 4px;
     padding: 8px;
-    white-space: pre-wrap;
-    word-break: break-all;
     margin-top: 6px;
-    max-height: 140px;
-    overflow-y: auto;
+    width: 100%;
+    height: 150px;
+    resize: vertical;
+    white-space: pre;
+    outline: none;
   }
+  #formula:focus { border-color: var(--accent); }
   #status { color: var(--dim); font-size: 11px; margin-top: 8px; min-height: 16px; }
   .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
   .chk { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12px; }
@@ -240,8 +242,12 @@
   </div>
 
   <div class="sec">
-    <b>公式（FRS → GLSL）</b>
-    <div id="formula"></div>
+    <b>公式（FRS → GLSL，可编辑）</b>
+    <textarea id="formula" spellcheck="false"></textarea>
+    <div class="btns">
+      <button id="applyformula">应用 ⌘⏎</button>
+      <button id="revertformula">还原原公式</button>
+    </div>
     <div id="status"></div>
   </div>
 </div>
@@ -305,24 +311,24 @@ function translateFormula(uf) {
     if (!s) continue;
     if (/^funcdisp\b/.test(s)) { approx = true; continue; }        // 恒等替代
     const sr = s.match(/^setresult\s*\(\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*\)$/);
-    if (sr) { stmts.push(`    ${sr[1]} = ${sr[3]}.x;`, `    ${sr[2]} = ${sr[3]}.y;`); continue; }
-    stmts.push('    ' + s + ';');
+    if (sr) { stmts.push(`${sr[1]} = ${sr[3]}.x;`, `${sr[2]} = ${sr[3]}.y;`); continue; }
+    stmts.push(s + ';');
   }
 
   const decls = [
-    ...[...scalars].filter(v => !['x','y','cr','ci'].includes(v)).map(v => `  float ${v} = 0.0;`),
-    ...[...complexes].map(v => `  vec2 ${v} = vec2(0.0);`),
-  ].join('\n');
+    ...[...scalars].filter(v => !['x','y','cr','ci'].includes(v)).map(v => `float ${v} = 0.0;`),
+    ...[...complexes].map(v => `vec2 ${v} = vec2(0.0);`),
+  ];
 
-  return { decls, code: stmts.join('\n'), pretty: stmts.map(s => s.trim()).join('\n'), approx };
+  return { text: decls.concat(stmts).join('\n'), approx };
 }
 
 const FALLBACK = {   // 内置公式兜底：z² + c
-  decls: '  float t = 0.0;',
-  code: '    t = x*x - y*y + cr;\n    y = 2.0*x*y + ci;\n    x = t;',
-  pretty: '// 内置公式未实现，以 z²+c 代替\nt = x*x - y*y + cr;\ny = 2.0*x*y + ci;\nx = t;',
+  text: 'float t = 0.0;\n// 内置公式未实现，以 z²+c 代替\nt = x*x - y*y + cr;\ny = 2.0*x*y + ci;\nx = t;',
   approx: false,
 };
+
+const indent = text => text.split('\n').map(l => '    ' + l).join('\n');
 
 // ======================= 调色板 =======================
 // 节点数组 [{x:0..359, r,g,b}] 是唯一事实来源（可编辑）
@@ -553,13 +559,14 @@ function loadFRS(text, name) {
   document.getElementById('palpreset').value = '0';
 
   try {
-    compile(tf.decls, tf.code);
+    compile('', indent(tf.text));
     document.getElementById('status').textContent =
       (notes.length ? '≈ ' : '✓ ') + '已载入 ' + (name || '') + (notes.length ? ' — ' + notes.join('；') : '');
   } catch (e) {
     document.getElementById('status').textContent = '⚠ ' + name + ' 着色器编译失败: ' + e.message;
   }
-  document.getElementById('formula').textContent = tf.pretty || '(无公式)';
+  S.frsFormula = tf.text;
+  document.getElementById('formula').value = tf.text;
   uploadPalette();
   buildStopEditor();
   syncUI();
@@ -593,6 +600,7 @@ function render() {
     for (const k in S.params) gl.uniform1f(u(k), S.params[k]);
     gl.viewport(0, 0, cv.width, cv.height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    saveSession();
   });
 }
 
@@ -638,6 +646,8 @@ function buildTree(filter) {
       const el = document.createElement('div');
       el.className = 'file';
       el.innerHTML = `<span class="dot t${f.tier}"></span>${f.name}`;
+      el.dataset.folder = grp.folder;
+      el.dataset.name = f.name;
       el.addEventListener('click', () => {
         if (activeEl) activeEl.classList.remove('active');
         activeEl = el;
@@ -799,6 +809,97 @@ $('resetview').addEventListener('click', () => {
     syncUI(); render();
   }
 });
+// ======================= 公式编辑 =======================
+function applyFormula(silent) {
+  const text = $('formula').value;
+  try {
+    compile('', indent(text));
+    $('status').textContent = '✓ 公式已应用';
+    render();
+  } catch (e) {
+    if (!silent) $('status').textContent = '⚠ 编译失败: ' + String(e.message).slice(0, 200);
+  }
+}
+let fmT = null;
+$('formula').addEventListener('input', () => {
+  clearTimeout(fmT);
+  fmT = setTimeout(() => applyFormula(false), 700);
+});
+$('formula').addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); applyFormula(false); }
+});
+$('applyformula').addEventListener('click', () => applyFormula(false));
+$('revertformula').addEventListener('click', () => {
+  $('formula').value = S.frsFormula || '';
+  applyFormula(false);
+});
+
+// ======================= 会话记忆（localStorage） =======================
+const STORE_KEY = 'fractal.session.v1';
+let saveT = null;
+function saveSession() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => {
+    if (!S.lastFRS) return;
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        frs: S.lastFRS.text, name: S.lastFRS.name,
+        over: {
+          center: S.center, scale: S.scale, rot: S.rot,
+          density: S.density, offset: S.offset, mapmode: S.mapmode,
+          maxIter: S.maxIter, bailout: S.bailout,
+          params: S.params, cval: S.cval,
+          palNodes: S.palNodes, formula: $('formula').value,
+        },
+      }));
+    } catch (e) { /* 隐私模式等场景下静默 */ }
+  }, 500);
+}
+
+function restoreSession() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) {}
+  if (!saved || !saved.frs) return false;
+  loadFRS(saved.frs, saved.name);
+  const o = saved.over || {};
+  try {
+    if (Array.isArray(o.center)) S.center = o.center;
+    for (const k of ['scale','rot','density','offset','mapmode','maxIter','bailout']) {
+      if (typeof o[k] === 'number') S[k] = o[k];
+    }
+    if (o.params) Object.assign(S.params, o.params);
+    if (Array.isArray(o.cval)) S.cval = o.cval;
+    if (Array.isArray(o.palNodes) && o.palNodes.length >= 2) {
+      S.palNodes = o.palNodes;
+      uploadPalette();
+      buildStopEditor();
+    }
+    if (o.formula && o.formula !== S.frsFormula) {
+      $('formula').value = o.formula;
+      applyFormula(true);
+    }
+    syncUI();
+    buildParamSliders();
+    render();
+  } catch (e) {}
+  // 高亮并展开文件树对应项
+  const parts = (saved.name || '').split('/');
+  const el = [...document.querySelectorAll('.file')].find(
+    el => el.dataset.name === parts[parts.length - 1] && (parts.length < 2 || el.dataset.folder === parts[0]));
+  if (el) {
+    const box = el.parentElement;
+    if (box.style.display === 'none') {
+      box.style.display = '';
+      const arr = box.previousElementSibling && box.previousElementSibling.querySelector('.arr');
+      if (arr) arr.textContent = '▾';
+    }
+    el.classList.add('active');
+    activeEl = el;
+    el.scrollIntoView({ block: 'center' });
+  }
+  return true;
+}
+
 $('resetall').addEventListener('click', () => {
   if (S.lastFRS) loadFRS(S.lastFRS.text, S.lastFRS.name);
 });
@@ -838,7 +939,7 @@ cv.addEventListener('wheel', e => {
 window.addEventListener('keydown', e => {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   const ae = document.activeElement;
-  if (ae && (ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && ae.type !== 'text'))) return;
+  if (ae && (ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && ae.type !== 'text'))) return;
   const vis = [...document.querySelectorAll('.file')].filter(el => el.offsetParent !== null);
   if (!vis.length) return;
   let i = vis.indexOf(activeEl);
@@ -874,13 +975,14 @@ window.addEventListener('drop', e => {
 
 // ======================= 启动 =======================
 buildTree('');
-// 默认载入 133 水墨/133-14
+// 优先恢复上次会话，否则默认载入 133 水墨/133-14
 (() => {
+  if (restoreSession()) return;
   const g = PRESETS.find(g => g.folder === '133 水墨');
   const f = g && g.files.find(f => /^133-14\.frs$/i.test(f.name));
   if (f) {
     loadFRS(f.frs, '133 水墨/133-14.FRS');
-    const idx = [...document.querySelectorAll('.file')].find(el => el.textContent.includes('133-14.FRS'));
+    const idx = [...document.querySelectorAll('.file')].find(el => el.dataset.name === '133-14.FRS');
     if (idx) { idx.classList.add('active'); activeEl = idx; idx.scrollIntoView({block:'center'}); }
   } else if (PRESETS.length) {
     loadFRS(PRESETS[0].files[0].frs, PRESETS[0].files[0].name);
