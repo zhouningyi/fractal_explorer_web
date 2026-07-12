@@ -88,6 +88,9 @@
   #toolbar button { flex: 0 0 auto; }
   #toolbar #save { background: #2c4a63; border-color: #3a6488; }
   #toolbar #save:hover { border-color: var(--accent); }
+  #rangesel { float: right; display: inline-flex; gap: 3px; text-transform: none; letter-spacing: 0; }
+  #rangesel button { padding: 1px 6px; font-size: 10px; }
+  #rangesel button.on { border-color: var(--accent); color: var(--accent); }
   #legend { padding: 6px 12px; border-top: 1px solid var(--line); color: var(--dim); font-size: 10.5px; line-height: 1.9; }
 
   /* ---------- 中间画布 ---------- */
@@ -328,7 +331,9 @@
   </div>
 
   <div class="sec">
-    <b>公式参数</b>
+    <b>公式参数<span id="rangesel">
+      <button data-r="2">±2</button><button data-r="0.5">±.5</button><button data-r="0.1">±.1</button><button data-r="0.02">±.02</button>
+    </span></b>
     <div id="params"></div>
   </div>
 
@@ -597,6 +602,7 @@ const S = {
   julia: true, cval: [1, 0.5],
   inside: [0, 0, 0],
   params: { p1r:0, p1i:0, p2r:0, p2i:0, p3r:0, p3i:0, p4r:0, p4i:0 },
+  paramRange: 2,      // 公式参数滑块以当前值为中心的半宽（微调用）
   aspect: 533 / 800,
   home: null,
   palNodes: [{x:0,r:0,g:0,b:0},{x:180,r:255,g:255,b:255}],
@@ -1082,6 +1088,9 @@ $('mapmode').addEventListener('change', e => { S.mapmode = parseInt(e.target.val
 function buildParamSliders() {
   const box = $('params');
   box.innerHTML = '';
+  const R = S.paramRange;
+  const dp = R < 0.05 ? 5 : R < 0.5 ? 4 : 3;          // 小数位随范围变细
+  const step = Math.max(0.00001, R / 1000);
   const keys = Object.keys(S.params).concat(['cr', 'ci']);
   for (const k of keys) {
     const get = () => k === 'cr' ? S.cval[0] : k === 'ci' ? S.cval[1] : S.params[k];
@@ -1089,12 +1098,20 @@ function buildParamSliders() {
     const v0 = get();
     const row = document.createElement('div');
     row.className = 'row';
-    row.innerHTML = `<label>${k}</label><input type="range" min="${(v0-2).toFixed(3)}" max="${(v0+2).toFixed(3)}" step="0.001" value="${v0}"><span class="val">${v0.toFixed(3)}</span>`;
+    row.innerHTML = `<label>${k}</label><input type="range" min="${(v0-R).toFixed(dp)}" max="${(v0+R).toFixed(dp)}" step="${step}" value="${v0}"><span class="val">${v0.toFixed(dp)}</span>`;
     const inp = row.querySelector('input'), val = row.querySelector('.val');
-    inp.addEventListener('input', () => { set(parseFloat(inp.value)); val.textContent = parseFloat(inp.value).toFixed(3); render(); });
+    inp.addEventListener('input', () => { const nv = parseFloat(inp.value); set(nv); val.textContent = nv.toFixed(dp); render(); });
     box.appendChild(row);
   }
+  document.querySelectorAll('#rangesel button').forEach(b => b.classList.toggle('on', parseFloat(b.dataset.r) === R));
 }
+// 「范围」微调：以当前值为中心用新半宽重建滑块
+document.getElementById('rangesel').addEventListener('click', e => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  S.paramRange = parseFloat(btn.dataset.r);
+  buildParamSliders();
+});
 
 $('resetview').addEventListener('click', () => {
   if (S.home) {
@@ -1140,7 +1157,7 @@ function currentOver() {
     center: S.center, scale: S.scale, rot: S.rot,
     density: S.density, offset: S.offset, mapmode: S.mapmode,
     maxIter: S.maxIter, bailout: S.bailout,
-    params: S.params, cval: S.cval,
+    params: S.params, cval: S.cval, paramRange: S.paramRange,
     palNodes: S.palNodes, palSel: S.palSelKey, formula: $('formula').value,
   };
 }
@@ -1159,6 +1176,7 @@ function applyOver(o) {
     }
     if (o.params) Object.assign(S.params, o.params);
     if (Array.isArray(o.cval)) S.cval = o.cval;
+    if (typeof o.paramRange === 'number') S.paramRange = o.paramRange;
     if (Array.isArray(o.palNodes) && o.palNodes.length >= 2) {
       S.palNodes = o.palNodes;
       uploadPalette();
