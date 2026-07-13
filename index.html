@@ -359,6 +359,23 @@
 
   <div class="sec">
     <b>视图</b>
+    <div class="row"><label>画幅</label>
+      <select id="aspect" style="flex:1">
+        <option value="orig">原始（作品）</option>
+        <option value="1">1:1 方形</option>
+        <option value="0.5625">16:9 宽屏</option>
+        <option value="1.7778">9:16 竖屏</option>
+        <option value="0.75">4:3</option>
+        <option value="1.3333">3:4</option>
+        <option value="custom">自定义…</option>
+      </select>
+    </div>
+    <div class="row" id="aspectCustom" style="display:none">
+      <label>宽 : 高</label>
+      <input type="number" id="aw" value="16" min="1" step="1" style="width:56px;background:#262a31;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:3px 5px">
+      <span style="color:var(--dim)">:</span>
+      <input type="number" id="ah" value="9" min="1" step="1" style="width:56px;background:#262a31;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:3px 5px">
+    </div>
     <div class="row"><label>旋转</label><input type="range" id="rot" min="-180" max="180" step="0.5"><span class="val" id="rot_v"></span></div>
     <div class="row"><label>迭代上限</label><input type="range" id="maxiter" min="20" max="1500" step="10"><span class="val" id="maxiter_v"></span></div>
     <div class="row"><label>逃逸半径²</label><input type="range" id="bailout" min="4" max="1000" step="1"><span class="val" id="bailout_v"></span></div>
@@ -648,6 +665,8 @@ const S = {
   params: { p1r:0, p1i:0, p2r:0, p2i:0, p3r:0, p3i:0, p4r:0, p4i:0 },
   paramRange: 2,      // 公式参数滑块以当前值为中心的半宽（微调用）
   aspect: 533 / 800,
+  aspectMode: 'orig',       // 'orig'=跟随作品，或 H/W 数值（自定义画幅）
+  frsAspect: 533 / 800,
   home: null,
   palNodes: [{x:0,r:0,g:0,b:0},{x:180,r:255,g:255,b:255}],
   frsNodes: null,     // 原作调色板（供"原作"预设恢复）
@@ -665,11 +684,12 @@ function loadFRS(text, name) {
   const co = sec['colors'] || {};
 
   const W = num(dr, 'x_size', 800), H = num(dr, 'y_size', 533);
-  S.aspect = H / W;
+  S.frsAspect = H / W;                                         // 作品原始画幅
+  S.aspect = S.aspectMode === 'orig' ? S.frsAspect : S.aspectMode;
   const w = num(fr, 'w_coord', 4);
   const x0 = num(fr, 'x_coord', -2), y0 = num(fr, 'y_coord', 2);
   S.scale = w;
-  S.center = [x0 + w / 2, y0 - w * S.aspect / 2];
+  S.center = [x0 + w / 2, y0 - w * S.frsAspect / 2];          // 中心用原始画幅定位，保持构图
   S.rot = num(fr, 'rotation_free', 0) * Math.PI / 180;
   S.maxIter = num(fr, 'maxiter', 350);
   S.bailout = num(fr, 'bailout', 400);
@@ -715,6 +735,7 @@ function loadFRS(text, name) {
   uploadPalette();
   buildStopEditor();
   syncUI();
+  syncAspectUI();
   buildParamSliders();
   resize();
 }
@@ -1129,6 +1150,30 @@ function syncUI() {
 }
 $('mapmode').addEventListener('change', e => { S.mapmode = parseInt(e.target.value); render(); });
 
+// 画幅（宽高比）
+function applyAspectMode() {
+  S.aspect = S.aspectMode === 'orig' ? S.frsAspect : S.aspectMode;
+  resize();
+}
+function syncAspectUI() {
+  const sel = $('aspect'), cust = $('aspectCustom');
+  if (S.aspectMode === 'orig') { sel.value = 'orig'; cust.style.display = 'none'; return; }
+  const preset = [...sel.options].find(o => o.value !== 'orig' && o.value !== 'custom' && Math.abs(parseFloat(o.value) - S.aspectMode) < 1e-3);
+  if (preset) { sel.value = preset.value; cust.style.display = 'none'; }
+  else { sel.value = 'custom'; cust.style.display = 'flex'; }
+}
+$('aspect').addEventListener('change', e => {
+  const v = e.target.value;
+  if (v === 'orig') S.aspectMode = 'orig';
+  else if (v === 'custom') { const w = +$('aw').value || 1, h = +$('ah').value || 1; S.aspectMode = h / w; }
+  else S.aspectMode = parseFloat(v);
+  $('aspectCustom').style.display = v === 'custom' ? 'flex' : 'none';
+  applyAspectMode();
+});
+function customAspect() { const w = +$('aw').value || 1, h = +$('ah').value || 1; S.aspectMode = h / w; applyAspectMode(); }
+$('aw').addEventListener('input', customAspect);
+$('ah').addEventListener('input', customAspect);
+
 // 扫描当前公式文本，只保留实际用到的参数（没用到的滑块自动去除）
 function usedParams() {
   const text = $('formula').value.toLowerCase();
@@ -1210,7 +1255,7 @@ function currentOver() {
     center: S.center, scale: S.scale, rot: S.rot,
     density: S.density, offset: S.offset, mapmode: S.mapmode,
     maxIter: S.maxIter, bailout: S.bailout,
-    params: S.params, cval: S.cval, paramRange: S.paramRange,
+    params: S.params, cval: S.cval, paramRange: S.paramRange, aspectMode: S.aspectMode,
     palNodes: S.palNodes, palSel: S.palSelKey, formula: $('formula').value,
   };
 }
@@ -1230,6 +1275,7 @@ function applyOver(o) {
     if (o.params) Object.assign(S.params, o.params);
     if (Array.isArray(o.cval)) S.cval = o.cval;
     if (typeof o.paramRange === 'number') S.paramRange = o.paramRange;
+    if (o.aspectMode !== undefined) { S.aspectMode = o.aspectMode; S.aspect = o.aspectMode === 'orig' ? S.frsAspect : o.aspectMode; syncAspectUI(); }
     if (Array.isArray(o.palNodes) && o.palNodes.length >= 2) {
       S.palNodes = o.palNodes;
       uploadPalette();
