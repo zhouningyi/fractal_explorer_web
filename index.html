@@ -684,8 +684,9 @@ function loadFRS(text, name) {
   const co = sec['colors'] || {};
 
   const W = num(dr, 'x_size', 800), H = num(dr, 'y_size', 533);
+  S.aspectMode = 'orig';                                       // 画幅跟随作品，不从上一个带过来（restore/快照会再覆盖）
   S.frsAspect = H / W;                                         // 作品原始画幅
-  S.aspect = S.aspectMode === 'orig' ? S.frsAspect : S.aspectMode;
+  S.aspect = S.frsAspect;
   const w = num(fr, 'w_coord', 4);
   const x0 = num(fr, 'x_coord', -2), y0 = num(fr, 'y_coord', 2);
   S.scale = w;
