@@ -114,6 +114,8 @@
   .t1 { background: #e5a13a; }
   .t2 { background: #565c66; }
   .tsaved { background: #e5c13a; }
+  .timg { background: #b57edc; }
+  .file.img { color: #b9a7cc; }
   .file.saved { display: flex; align-items: center; gap: 4px; cursor: grab; }
   .file.saved .fn { flex: 1; overflow: hidden; text-overflow: ellipsis; }
   .file.saved.dragging { opacity: .4; }
@@ -145,6 +147,18 @@
     max-height: 100%;
     box-shadow: 0 8px 40px rgba(0,0,0,.5);
     cursor: grab;
+  }
+  #bigPreview {
+    position: absolute;
+    inset: 14px;
+    margin: auto;
+    max-width: calc(100% - 28px);
+    max-height: calc(100% - 28px);
+    object-fit: contain;
+    display: none;
+    background: #000;
+    box-shadow: 0 8px 40px rgba(0,0,0,.5);
+    z-index: 6;
   }
   #cv:active { cursor: grabbing; }
   #ref {
@@ -324,6 +338,7 @@
 
 <div id="stage">
   <canvas id="cv"></canvas>
+  <img id="bigPreview" alt="原图预览">
   <img id="ref" alt="参考图">
   <div id="drophint">松开以载入 .FRS 参数 / 参考图片</div>
 </div>
@@ -824,6 +839,25 @@ function showThumb(el, src) {
 }
 function hideThumb() { previewEl.style.display = 'none'; }
 
+// 图片项：中间大图预览（盖住画布），FRS 项时隐藏
+const bigEl = document.getElementById('bigPreview');
+function showBig(src) { bigEl.src = src; bigEl.style.display = 'block'; }
+function hideBig() { bigEl.style.display = 'none'; }
+
+// 右击复制文件名
+function copyName(name) {
+  const done = () => { $('status') && ($('status').textContent = '✓ 已复制文件名：' + name); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(name).then(done).catch(() => fallbackCopy(name, done));
+  else fallbackCopy(name, done);
+}
+function fallbackCopy(text, done) {
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); done && done(); } catch (e) {}
+  document.body.removeChild(ta);
+}
+
 // ======================= 我的作品（另存为的快照，localStorage） =======================
 const SAVED_KEY = 'fractal.saved.v1';
 let currentWorkFolder = '';   // 当前作品所属文件夹（另存默认归属到这里）
@@ -915,24 +949,27 @@ function buildTree(filter) {
     makeDropTarget(fd, grp.folder);
     folderSaved.forEach(s => box.appendChild(makeSavedItem(s)));   // ★ 快照排在内置文件前
     files.forEach(f => {
+      const isImg = f.kind === 'img';
       const el = document.createElement('div');
-      el.className = 'file';
-      el.innerHTML = `<span class="dot t${f.tier}"></span>${f.name}`;
+      el.className = 'file' + (isImg ? ' img' : '');
+      el.innerHTML = `<span class="dot ${isImg ? 'timg' : 't' + f.tier}"></span>${f.name}`;
       el.dataset.folder = grp.folder;
       el.dataset.name = f.name;
+      el.dataset.kind = isImg ? 'img' : 'frs';
       el.addEventListener('click', () => {
         navMode = 'files';
         currentWorkFolder = grp.folder;
         if (activeEl) activeEl.classList.remove('active');
         activeEl = el;
         el.classList.add('active');
-        loadFRS(f.frs, grp.folder + '/' + f.name);
-        flushSession();   // 切换作品立即持久化，避免防抖窗口内刷新丢失
+        if (isImg) showBig(f.thumb);                         // 图片项：中间显示原图作对照
+        else { hideBig(); loadFRS(f.frs, grp.folder + '/' + f.name); flushSession(); }
       });
       if (f.thumb) {
         el.addEventListener('mouseenter', () => showThumb(el, f.thumb));
         el.addEventListener('mouseleave', hideThumb);
       }
+      el.addEventListener('contextmenu', e => { e.preventDefault(); copyName(f.name); });
       box.appendChild(el);
     });
   });
@@ -1026,6 +1063,7 @@ const WORK_PALS = [];
 {
   const seen = new Set();
   for (const g of PRESETS) for (const f of g.files) {
+    if (f.kind === 'img' || !f.frs) continue;      // 图片项没有公式/调色板
     const pal = paletteFromFRS(parseFRS(f.frs));
     if (!pal.exact) continue;
     const sig = pal.nodes.map(nd => `${nd.x},${nd.r},${nd.g},${nd.b}`).join(';');
@@ -1608,8 +1646,11 @@ buildTree('');
     loadFRS(f.frs, '133 水墨/133-14.FRS');
     const idx = [...document.querySelectorAll('.file')].find(el => el.dataset.name === '133-14.FRS');
     if (idx) { idx.classList.add('active'); activeEl = idx; idx.scrollIntoView({block:'center'}); }
-  } else if (PRESETS.length) {
-    loadFRS(PRESETS[0].files[0].frs, PRESETS[0].files[0].name);
+  } else {
+    for (const g of PRESETS) {                     // 兜底：第一个 FRS（跳过图片项）
+      const ff = g.files.find(x => x.kind !== 'img' && x.frs);
+      if (ff) { loadFRS(ff.frs, g.folder + '/' + ff.name); break; }
+    }
   }
 })();
 
