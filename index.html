@@ -98,6 +98,18 @@
   .file:hover { background: #262a31; }
   .file.active { background: #2a3f55; color: #fff; }
   .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  #treePreview {
+    position: fixed;
+    display: none;
+    max-width: 220px;
+    max-height: 220px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    box-shadow: 0 8px 30px rgba(0,0,0,.6);
+    background: #000;
+    z-index: 200;
+    pointer-events: none;
+  }
   .t0 { background: #4cc38a; }
   .t1 { background: #e5a13a; }
   .t2 { background: #565c66; }
@@ -291,6 +303,8 @@
   <button class="tab" data-mode="turb">湍流</button>
   <button class="tab" data-mode="fluid">流体</button>
 </div>
+
+<img id="treePreview" alt="">
 
 <div id="fractalView">
 
@@ -797,6 +811,19 @@ window.addEventListener('resize', resize);
 const listEl = document.getElementById('list');
 let activeEl = null;
 
+// 悬停缩略图预览（紧贴文件树项右侧，防止超出视口）
+const previewEl = document.getElementById('treePreview');
+function showThumb(el, src) {
+  previewEl.src = src;
+  const r = el.getBoundingClientRect();
+  previewEl.style.display = 'block';
+  previewEl.style.left = Math.min(r.right + 8, window.innerWidth - 232) + 'px';
+  let top = r.top - 6;
+  if (top + 232 > window.innerHeight) top = window.innerHeight - 232;
+  previewEl.style.top = Math.max(6, top) + 'px';
+}
+function hideThumb() { previewEl.style.display = 'none'; }
+
 // ======================= 我的作品（另存为的快照，localStorage） =======================
 const SAVED_KEY = 'fractal.saved.v1';
 let currentWorkFolder = '';   // 当前作品所属文件夹（另存默认归属到这里）
@@ -902,6 +929,10 @@ function buildTree(filter) {
         loadFRS(f.frs, grp.folder + '/' + f.name);
         flushSession();   // 切换作品立即持久化，避免防抖窗口内刷新丢失
       });
+      if (f.thumb) {
+        el.addEventListener('mouseenter', () => showThumb(el, f.thumb));
+        el.addEventListener('mouseleave', hideThumb);
+      }
       box.appendChild(el);
     });
   });

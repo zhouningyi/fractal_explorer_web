@@ -14,6 +14,33 @@ SRC = Path(sys.argv[1] if len(sys.argv) > 1 else
 OUT = Path(sys.argv[2] if len(sys.argv) > 2 else
            Path(__file__).parent / 'presets.js')
 EXCLUDE_DIRS = {'fe 202', 'fe202'}
+THUMB_DIR = Path(__file__).parent / 'thumbs'      # 缩略图目录（悬停预览用）
+THUMB_MAX = 200                                    # 缩略图长边像素
+
+try:
+    from PIL import Image
+    _HAS_PIL = True
+except ImportError:
+    _HAS_PIL = False
+
+
+def make_thumb(frs_path: Path, seq: int):
+    """为 FRS 找同名 JPG，生成缩略图，返回相对路径（无则 None）。优先小图，跳过巨图。"""
+    if not _HAS_PIL:
+        return None
+    jpg = next((frs_path.with_suffix(e) for e in ('.jpg', '.JPG', '.jpeg', '.JPEG')
+                if frs_path.with_suffix(e).exists()), None)
+    if not jpg:
+        return None
+    try:
+        THUMB_DIR.mkdir(exist_ok=True)
+        im = Image.open(jpg)
+        im.thumbnail((THUMB_MAX, THUMB_MAX), Image.LANCZOS)
+        out = THUMB_DIR / f'{seq:04d}.jpg'
+        im.convert('RGB').save(out, 'JPEG', quality=62)
+        return f'thumbs/{seq:04d}.jpg'
+    except Exception:
+        return None
 
 
 def natkey(s: str):
@@ -30,6 +57,8 @@ def classify(text: str) -> int:
 
 folders = {}
 count = 0
+seq = 0
+thumbs = 0
 for p in sorted(SRC.rglob('*')):
     if p.suffix.lower() != '.frs' or not p.is_file():
         continue
@@ -38,11 +67,14 @@ for p in sorted(SRC.rglob('*')):
         continue
     folder = rel.parts[0] if len(rel.parts) > 1 else '（根目录）'
     text = p.read_bytes().decode('cp1252', errors='replace')
-    folders.setdefault(folder, []).append({
-        'name': p.name,
-        'tier': classify(text),
-        'frs': text,
-    })
+    seq += 1
+    thumb = make_thumb(p, seq)
+    if thumb:
+        thumbs += 1
+    entry = {'name': p.name, 'tier': classify(text), 'frs': text}
+    if thumb:
+        entry['thumb'] = thumb
+    folders.setdefault(folder, []).append(entry)
     count += 1
 
 data = [{'folder': k, 'files': sorted(v, key=lambda f: natkey(f['name']))}
@@ -53,3 +85,4 @@ OUT.write_text(js, encoding='utf-8')
 tiers = [f['tier'] for d in data for f in d['files']]
 print(f'{count} 个 FRS，{len(data)} 个文件夹 → {OUT} ({OUT.stat().st_size//1024} KB)')
 print(f'精确 {tiers.count(0)} / 近似 {tiers.count(1)} / 内置兜底 {tiers.count(2)}')
+print(f'缩略图 {thumbs} 个 → {THUMB_DIR}' + ('' if _HAS_PIL else ' （未装 PIL，跳过）'))
