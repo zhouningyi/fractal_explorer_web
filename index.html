@@ -393,6 +393,9 @@
       <button data-r="2">±2</button><button data-r="0.5">±.5</button><button data-r="0.1">±.1</button><button data-r="0.02">±.02</button>
     </span></b>
     <div id="params"></div>
+    <div class="btns">
+      <button id="randparam" title="在当前范围档内随机所有用到的参数">🎲 随机参数</button>
+    </div>
   </div>
 
   <div class="sec">
@@ -1229,6 +1232,17 @@ document.getElementById('rangesel').addEventListener('click', e => {
   if (!btn) return;
   S.paramRange = parseFloat(btn.dataset.r);
   buildParamSliders();
+});
+// 随机参数：以当前值为中心，在当前范围档（±2/±.5/±.1/±.02）内随机每个用到的参数
+document.getElementById('randparam').addEventListener('click', () => {
+  const R = S.paramRange;
+  for (const k of usedParams()) {
+    const cur = k === 'cr' ? S.cval[0] : k === 'ci' ? S.cval[1] : S.params[k];
+    const nv = cur + (Math.random() * 2 - 1) * R;
+    if (k === 'cr') S.cval[0] = nv; else if (k === 'ci') S.cval[1] = nv; else S.params[k] = nv;
+  }
+  buildParamSliders();   // 以新值为中心重建滑块
+  render();
 });
 
 $('resetview').addEventListener('click', () => {
