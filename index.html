@@ -699,7 +699,9 @@ function buildBuiltin(fr) {
     'vec2 zprev = z;',
     bf.iter,
     'x = z.x; y = z.y; cr = c.x; ci = c.y;',
-    bf.conv ? 'if (dot(z - zprev, z - zprev) < u_ctol) { n = float(i); break; }' : '',
+    // FE 对 Newton 型不做收敛计数着色：收敛区=跑满迭代=内部色（蓝花 #107 调色板分析确认）。
+    // 此处提前判停只是等价优化：数值上已静止的点必然到 MaxIter，直接按内部色处理。
+    'if (dot(z - zprev, z - zprev) < 1e-14) break;',
   ].filter(Boolean).join('\n');
   return {
     pre: fnDef('fn1', f1) + '\n' + fnDef('fn2', f2),
