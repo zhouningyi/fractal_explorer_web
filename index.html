@@ -707,6 +707,7 @@ function loadFRS(text, name) {
     S.params[k+'r'] = num(fr, k + 'real', 0);
     S.params[k+'i'] = num(fr, k + 'imag', 0);
   }
+  S.paramsHome = { ...S.params, cr: S.cval[0], ci: S.cval[1] };   // 作品原始参数，随机以此为中心（不游走）
   // FE 的调色板步进：UFDensity / IterChanging（观察拟合，见 README）
   S.density = num(co, 'ufdensity', 74.42) / Math.max(1, num(co, 'iterchanging', 8));
   S.offset = 0;
@@ -1233,15 +1234,16 @@ document.getElementById('rangesel').addEventListener('click', e => {
   S.paramRange = parseFloat(btn.dataset.r);
   buildParamSliders();
 });
-// 随机参数：以当前值为中心，在当前范围档（±2/±.5/±.1/±.02）内随机每个用到的参数
+// 随机参数：以作品原始参数为中心（不游走），在当前范围档（±2/±.5/±.1/±.02）内随机
 document.getElementById('randparam').addEventListener('click', () => {
   const R = S.paramRange;
+  const home = S.paramsHome || { ...S.params, cr: S.cval[0], ci: S.cval[1] };
   for (const k of usedParams()) {
-    const cur = k === 'cr' ? S.cval[0] : k === 'ci' ? S.cval[1] : S.params[k];
-    const nv = cur + (Math.random() * 2 - 1) * R;
+    const base = k in home ? home[k] : (k === 'cr' ? S.cval[0] : k === 'ci' ? S.cval[1] : S.params[k]);
+    const nv = base + (Math.random() * 2 - 1) * R;
     if (k === 'cr') S.cval[0] = nv; else if (k === 'ci') S.cval[1] = nv; else S.params[k] = nv;
   }
-  buildParamSliders();   // 以新值为中心重建滑块
+  buildParamSliders();
   render();
 });
 
