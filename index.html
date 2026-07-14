@@ -332,7 +332,7 @@
   <div id="legend">
     <span class="dot t0"></span>精确复现（自定义公式）<br>
     <span class="dot t1"></span>近似（FuncDisp 恒等替代）<br>
-    <span class="dot t2"></span>内置公式，z²+c 兜底
+    <span class="dot t2"></span>内置公式（FE 逆向移植）
   </div>
 </div>
 
@@ -520,6 +520,194 @@ const FALLBACK = {   // 内置公式兜底：z² + c
   approx: false,
 };
 
+// ======================= FE 内置公式（从 fe.exe 2.02 逆向移植） =======================
+// GLSL 复数库：语义严格照抄 FE 的 Complex.pas（含 CLn 的 log2/e 怪癖、ExpTol=64 钳制、CCeil 实为 Trunc 的原版 bug）
+const CLIB = `
+vec2 cmul(vec2 a, vec2 b){ return vec2(a.x*b.x - a.y*b.y, a.x*b.y + a.y*b.x); }
+vec2 cdiv(vec2 a, vec2 b){ float d = b.x*b.x + b.y*b.y + 1e-20; return vec2((a.x*b.x + a.y*b.y)/d, (a.y*b.x - a.x*b.y)/d); }
+vec2 csqr(vec2 z){ return vec2(z.x*z.x - z.y*z.y, 2.0*z.x*z.y); }
+vec2 ctriple(vec2 z){ return cmul(csqr(z), z); }
+vec2 cfour(vec2 z){ return csqr(csqr(z)); }
+vec2 crecip(vec2 z){ float d = z.x*z.x + z.y*z.y + 1e-20; return vec2(z.x/d, -z.y/d); }
+vec2 csqrt(vec2 z){ float a = pow(z.x*z.x + z.y*z.y, 0.25); float b = atan(z.y, z.x)*0.5; return a*vec2(cos(b), sin(b)); }
+vec2 cexp(vec2 z){ float e = exp(clamp(z.x, -64.0, 64.0)); return e*vec2(cos(z.y), sin(z.y)); }
+vec2 cln(vec2 z){ return vec2(log2(z.x*z.x + z.y*z.y + 1e-20)/2.7182818285, atan(z.y, z.x)); }
+vec2 clogf(vec2 z){ return vec2(0.5*log(z.x*z.x + z.y*z.y + 1e-20), atan(z.y, z.x)); }
+vec2 cpow(vec2 a, vec2 b){ vec2 h = cln(a); vec2 g = vec2(h.x*b.x - h.y*b.y, h.y*b.x + h.x*b.y);
+  float e = exp(clamp(g.x, -64.0, 64.0)); return e*vec2(cos(g.y), sin(g.y)); }
+vec2 cpowr(vec2 a, float t){ return cpow(a, vec2(t, 0.0)); }
+vec2 csin(vec2 z){ float a1 = exp(clamp(z.y, -64.0, 64.0))*0.5, a2 = 0.25/a1; return vec2(sin(z.x)*(a1+a2), cos(z.x)*(a1-a2)); }
+vec2 ccos(vec2 z){ float a1 = exp(clamp(z.y, -64.0, 64.0))*0.5, a2 = 0.25/a1; return vec2(cos(z.x)*(a1+a2), -sin(z.x)*(a1-a2)); }
+vec2 ccosxx(vec2 z){ float a1 = exp(clamp(z.y, -64.0, 64.0))*0.5, a2 = 0.25/a1; return vec2(cos(z.x)*(a1+a2), sin(z.x)*(a1-a2)); }
+vec2 ctan(vec2 z){ float a1 = exp(clamp(2.0*z.y, -64.0, 64.0))*0.5, a2 = 0.25/a1;
+  float b = cos(2.0*z.x) + a1 + a2; if (b == 0.0) b = 1e-20; return vec2(sin(2.0*z.x)/b, (a1-a2)/b); }
+vec2 ccotan(vec2 z){ float a1 = exp(clamp(2.0*z.y, -64.0, 64.0))*0.5, a2 = 0.25/a1;
+  float b = a1 + a2 - cos(2.0*z.x); if (b == 0.0) b = 1e-20; return vec2(sin(2.0*z.x)/b, (a2-a1)/b); }
+vec2 csinh(vec2 z){ float a1 = exp(clamp(z.x, -64.0, 64.0))*0.5, a2 = 0.25/a1; return vec2((a1-a2)*cos(z.y), (a1+a2)*sin(z.y)); }
+vec2 ccosh(vec2 z){ float a1 = exp(clamp(z.x, -64.0, 64.0))*0.5, a2 = 0.25/a1; return vec2((a1+a2)*cos(z.y), (a1-a2)*sin(z.y)); }
+vec2 ccosh2(vec2 z){ float a1 = exp(clamp(z.x, -64.0, 64.0))*0.5, a2 = 0.25/a1; return vec2((a1+a2)*cos(z.y), (a1+a2)*sin(z.y)); }
+vec2 ctanh(vec2 z){ float e = exp(clamp(2.0*z.x, -64.0, 64.0)); float ch = 0.5*(e + 1.0/e), sh = 0.5*(e - 1.0/e);
+  float b = ch + cos(2.0*z.y); if (b == 0.0) b = 1e-20; return vec2(sh/b, sin(2.0*z.y)/b); }
+vec2 ccotanh(vec2 z){ float e = exp(clamp(2.0*z.x, -64.0, 64.0)); float ch = 0.5*(e + 1.0/e), sh = 0.5*(e - 1.0/e);
+  float b = ch - cos(2.0*z.y); if (b == 0.0) b = 1e-20; return vec2(sh/b, -sin(2.0*z.y)/b); }
+vec2 casin(vec2 z){ float a = (z.x - z.y)*(z.x + z.y); float xi = -2.0*z.x*z.y, xr = 1.0 - a;
+  float m = pow(xr*xr + xi*xi, 0.25), b = atan(xi, xr)*0.5;
+  float rr = m*cos(b) - z.y, ri = m*sin(b) + z.x; return vec2(atan(ri, rr), -0.5*log(rr*rr + ri*ri + 1e-20)); }
+vec2 cacos(vec2 z){ float a = (z.x - z.y)*(z.x + z.y); float xi = 2.0*z.x*z.y, xr = a - 1.0;
+  float m = pow(xr*xr + xi*xi, 0.25), b = atan(xi, xr)*0.5;
+  float rr = m*cos(b) + z.x, ri = m*sin(b) + z.y; return vec2(atan(ri, rr), -0.5*log(rr*rr + ri*ri + 1e-20)); }
+vec2 catn(vec2 z){ float ar = 1.0 + z.y, ai = -z.x, xr = 1.0 - z.y, xi = z.x;
+  float f = xr*xr + xi*xi + 1e-20; float tr = (ar*xr + ai*xi)/f, ti = (ai*xr - ar*xi)/f;
+  return vec2(-atan(ti, tr)*0.5, 0.25*log(tr*tr + ti*ti + 1e-20)); }
+vec2 casinh(vec2 z){ float a = (z.x - z.y)*(z.x + z.y); float xi = 2.0*z.x*z.y, xr = a + 1.0;
+  float m = pow(xr*xr + xi*xi, 0.25), b = atan(xi, xr)*0.5;
+  float rr = m*cos(b) + z.x, ri = m*sin(b) + z.y; return vec2(0.5*log(rr*rr + ri*ri + 1e-20), atan(ri, rr)); }
+vec2 cacosh(vec2 z){ float a = (z.x - z.y)*(z.x + z.y); float xi = 2.0*z.x*z.y, xr = a - 1.0;
+  float m = pow(xr*xr + xi*xi, 0.25), b = atan(xi, xr)*0.5;
+  float rr = m*cos(b) + z.x, ri = m*sin(b) + z.y; return vec2(0.5*log(rr*rr + ri*ri + 1e-20), atan(ri, rr)); }
+vec2 catanh(vec2 z){ float ar = 1.0 + z.x, ai = z.y, xr = 1.0 - z.x, xi = -z.y;
+  float f = xr*xr + xi*xi + 1e-20; float tr = (ar*xr + ai*xi)/f, ti = (ai*xr - ar*xi)/f;
+  return vec2(0.25*log(tr*tr + ti*ti + 1e-20), atan(ti, tr)*0.5); }
+`;
+
+// Fn1/Fn2 函数表（FuncDisp 0..41，来自 fe.exe TSelectForm 下拉框 + Complex.pas 分发表）
+const FN_GLSL = [
+  'q',                    'ccos(q)',   'ctan(q)',   'ctanh(q)',  'ccotan(q)',            // 0-4
+  'ccotanh(q)',           'q.yx',      'vec2(q.x, -q.y)', 'vec2(0.0)', 'casin(q)',       // 5-9
+  'casinh(q)',            'cacos(q)',  'cacosh(q)', 'catn(q)',   'catanh(q)',            // 10-14
+  'vec2(length(q), 0.0)', 'vec2(abs(q.x), q.y)',    'csqrt(q)',  'floor(q)',             // 15-18
+  'sign(q)*floor(abs(q))','sign(q)*floor(abs(q))',  'floor(q + 0.5)', 'vec2(1.0, 0.0)',  // 19-22（CCeil 原版实为 Trunc）
+  'csin(q)',              'ccosxx(q)', 'csinh(q)',  'ccosh(q)',  'cexp(q)',              // 23-27
+  'clogf(q)',             'csqr(q)',   'crecip(q)', 'ctriple(q)','cfour(q)',             // 28-32
+  'crecip(csqr(q))',      'crecip(ctriple(q))',     'crecip(cfour(q))',                  // 33-35
+  'csin(csqr(q))',        'ccos(csqr(q))',          'vec2(q.x, 0.0)', 'vec2(q.y, 0.0)',  // 36-39
+  'abs(q)',               'ccosh2(q)',                                                   // 40-41
+];
+const FN_NAMES = ['CIdent','CCos','CTan','CTanh','CCotan','CCotanh','CFlip','CConj','CZero','CASin','CASinh','CACos','CACosh','CATan','CATanh','CCabs','CAbs','CSqrt','CFloor','CCeil','CTrunc','CRound','COne','CSin','CCosxx','CSinh','CCosh','CExp','CLog','CSqr','CRecip','CTriple','CFour','CSqrRecip','CTripRecip','CFourRecip','CSin(Z*Z)','CCos(Z*Z)','CReal','CImag','CAbs2','CCosh2'];
+
+// Number= → 迭代公式（fe.exe 记录数组逆向；iter 内可用 z/c/zo/p1..p4/fn1/fn2，写回 z、c）
+// state: 跨迭代持久变量声明；init: 载入时执行一次（可改 x,y,cr,ci,zo）；conv: Newton 型收敛即停（按迭代数着色）
+const ONE = 'vec2(1.0, 0.0)';
+const BUILTIN = {
+  0:   { name: 'Classic Mandelbrot',      iter: 'z = fn1(z); z = csqr(z) + fn2(c);' },
+  1:   { name: 'Cubed Mandelbrot',        iter: 'z = fn1(z); z = ctriple(z) + fn2(c);' },
+  2:   { name: 'Four Mandelbrot',         iter: 'z = fn1(z); z = cfour(z) + fn2(c);' },
+  3:   { name: 'Fifth Mandelbrot',        iter: 'z = fn1(z); z = cmul(cfour(z), z) + fn2(c);' },
+  4:   { name: 'Eighth Mandelbrot',       iter: 'z = fn1(z); z = csqr(cfour(z)) + fn2(c);' },
+  5:   { name: 'Optimized 1',             iter: 'z = ctriple(z) + fn1(csqr(z)) + fn2(c);' },
+  6:   { name: 'Optimized 2',             iter: 'z = fn1(z); z = ctriple(z) + fn2(csqr(z)) + 2.0*z + c;' },
+  7:   { name: 'Optimized 3',             iter: 'z = fn1(z); z = csqr(z) + z + fn2(c);' },
+  8:   { name: 'Optimized 4',             iter: 'z = fn1(z); z = csqr(z) + zo + fn2(c);' },
+  12:  { name: 'Manowar',                 state: 'vec2 z1 = vec2(x, y);',
+         iter: 'z = csqr(z) + z1 + zo; z1 = fn1(z);' },
+  13:  { name: 'Tangent',                 iter: 'z = cmul(z, ctan(z)) + c;' },
+  15:  { name: '3rd Mandel/Newton',       conv: true,
+         iter: `z = fn1(z); z = z - cdiv(ctriple(z) - z, 3.0*csqr(z) - ${ONE}) + fn2(zo);` },
+  18:  { name: 'Julia PNS',               iter: 'z = fn1(z); z = vec2(p1.x - (z.x*z.x - z.y*z.y), 2.0*z.x*z.y - p1.y);' },
+  24:  { name: '3rd Newton variation 1',  conv: true,
+         iter: `z = fn1(z); z = z - cdiv(cmul(ctriple(z), zo) - cmul(z, zo) - ${ONE}, 3.0*cmul(csqr(z), zo));` },
+  29:  { name: 'Polinomial: Sin(Z*Z)*C',  iter: 'z = cmul(csin(csqr(z)), c);' },   // 提示写 Z° 但实测 *C 才对（46 号作品）
+  34:  { name: 'Mandel variation 1',      iter: 'z = fn1(z); z = cmul(csqr(z), p2) - fn2(cmul(z, p1)) - c;' },
+  36:  { name: 'Ajax: the Final Effort',
+         init: 'zo = cdiv(vec2(2.0, 0.0), zo); x = zo.x; y = zo.y; cr = zo.x; ci = zo.y;',
+         iter: 'z = cmul(cpowr(z, p1.x), cpowr(c, p1.y)) + c;' },
+  37:  { name: 'Alt: xaxis',              iter: 'z = csqr(z) + c; c = cdiv(p1, z) - fn1(c);' },
+  42:  { name: 'XYaxis',                  state: 'vec2 z1 = vec2(x, y); vec2 z2 = vec2(p1r, p1i);',
+         iter: 'vec2 z3 = z1; z1 = cmul(z1, z) + z2; z2 = fn1(z); z = z3;' },
+  43:  { name: 'Karl Geigl #002',
+         init: 'vec2 cc0 = csin(zo); cr = cc0.x; ci = cc0.y;',
+         iter: 'z = csqr(z) + c; z = cdiv(cmul(fn1(z), z), c);' },
+  44:  { name: 'Karl Geigl #011',         iter: 'c = cdiv(csqr(zo), z) + fn1(z); z = csqr(cmul(zo, c));' },
+  48:  { name: 'Mandel variation 5',      state: 'vec2 z1 = vec2(0.0);',
+         iter: 'z = csqr(z) + z1; z1 = fn2(c - fn1(z)); c = cmul(c, p1);' },
+  49:  { name: 'Cosh(inv/Z)',             state: 'vec2 inv0 = crecip(vec2(x, y)) + vec2(p1r, p1i);',
+         iter: 'z = ccosh(cdiv(inv0, z)) + c;' },
+  51:  { name: 'CubicFN by Ron Barnett',
+         iter: `vec2 zm = z - ${ONE}; z = fn1(cmul(cmul(zm, zm), z + ${ONE})) - cmul(c, p1) + p2;` },
+  53:  { name: 'Karl Geigl #104 (var)',
+         state: 'vec2 xk0 = vec2(0.0);',
+         init: 'xk0 = csin(vec2(cr, ci)); zo = cdiv(vec2(p1r, p1i), zo); x = zo.x; y = zo.y;',
+         iter: 'z = cdiv(cmul(fn1(csqr(z) + xk0), p2), xk0);' },
+  56:  { name: 'Karl Geigl #105c',        iter: 'z = csin(cdiv(fn1(c), vec2(z.x, -z.y)));' },
+  57:  { name: 'Newton var by R.Girvan',  conv: true,
+         iter: `z = fn1(z); z = z - cdiv(cmul(p1, ctriple(z) - ${ONE}), 3.0*csqr(z)) + c;` },
+  58:  { name: 'Four',                    iter: 'vec2 t0 = z; z = fn2(ctriple(z) - c); c = fn1(t0);' },
+  59:  { name: 'Polinomial set 4',        iter: 'z = cdiv(vec2(length(z), 0.0), cfour(z)) - fn1(z) + c;' },
+  63:  { name: 'Ikenaga4BIO',             iter: 'z = cmul(cmul(fn1(csqr(z)), csqr(z)), c - p1) - c;' },
+  64:  { name: 'Talis variation 2',       iter: 'z = fn1(z); z = cdiv(ctriple(z) + p1, csqr(z) + p2) + c;' },
+  66:  { name: 'Talis variation 1',       iter: 'z = fn1(z); z = cdiv(csqr(z) - z + p1, z + p2) + c;' },
+  68:  { name: 'Twister Weed variat.',    conv: true,
+         iter: 'z = fn2(z); z = z - cmul(fn1(cmul(z, p2)), cdiv(ctriple(z) - p1, 3.0*csqr(z))) + zo;' },
+  75:  { name: 'Cos(Z)/(Z*Z)+1/C',        iter: 'z = cdiv(ccos(z), fn1(csqr(z))) + crecip(c);' },
+  78:  { name: '6th Mandel/Newton var',   conv: true,
+         iter: `z = fn1(z); vec2 w2 = csqr(z); vec2 w4 = csqr(w2); vec2 w5 = cmul(w4, z);
+z = z - cdiv(cmul(w5, z) + cmul(w5, zo) - csin(z) + p1, 6.0*w5 + 5.0*cmul(w4, zo) - ccos(z)) + zo;` },
+  79:  { name: '6th Mandel/Newton var',   conv: true,
+         iter: `z = fn1(z); vec2 w2 = csqr(z); vec2 w3 = cmul(w2, z); vec2 w4 = csqr(w2); vec2 w5 = cmul(w4, z);
+z = z - cdiv(cmul(w5, z) + cmul(w4, p2) - csin(z) + p1, 6.0*w5 + 4.0*cmul(w3, zo) - ccos(z)) + zo;` },
+  83:  { name: '4th Newton var',          conv: true,
+         iter: 'z = fn1(z); z = z - cdiv(cmul(p1, cfour(z)) - cmul(p2, z) + p1, 4.0*cmul(ctriple(z), p1));' },
+  84:  { name: 'Guiatr 2',                iter: 'z = cdiv(z, fn1(z)) + c;' },
+  85:  { name: 'Guiatr 3',                iter: 'z = cdiv(fn1(z + p1), fn2(csqr(z))) + c;' },
+  86:  { name: 'Polinom G',               iter: 'z = cdiv(p1, fn1(csqr(z))) + c;' },
+  96:  { name: 'Generalized Phoenix 2',   state: 'vec2 zp = vec2(0.0);',
+         iter: 'vec2 z1 = fn1(z); z = cpow(z, p1) + cmul(p3, cpow(z, p2)) + cmul(zo, zp); zp = z1;' },
+  97:  { name: 'Generalized Newton IV',   conv: true,
+         iter: `z = fn1(z); float nn = p1.x;
+z = z - cdiv(cmul(p2, cpowr(z, nn)) - cmul(p3, z) + ${ONE}, nn*cmul(p2, cpowr(z, nn - 1.0)) - p3) + fn2(zo);` },
+  103: { name: 'Jesse McKeown III',       conv: true,
+         iter: `z = fn1(z); z = z - cdiv(cpow(z, p1) - ${ONE}, z) + fn2(zo);` },
+  106: { name: 'RCL Pick 4',              iter: 'z = fn1(z); z = cmul(z, c) - cdiv(c, csqr(z) + p1);' },
+  107: { name: 'SuperNewton I',           conv: true,
+         iter: `z = fn1(z); vec2 A = z - cdiv(ctriple(z) - p1, 3.0*csqr(z)); A = fn2(A);
+z = A - cdiv(cfour(A) - p2, 4.0*csqr(A));` },
+  108: { name: 'SuperNewton II',          conv: true,
+         iter: `z = fn1(z); vec2 A = z - cdiv(cmul(ctriple(z), c) - cmul(z, c) - p1, 3.0*cmul(csqr(z), c) - c);
+A = fn2(A); z = A - cdiv(cmul(cfour(A), c) - A - p2, 4.0*cmul(ctriple(A), c) - ${ONE});` },
+  109: { name: 'Polinom SF',
+         iter: 'z = fn1(z); z = csqr(fn2(cdiv(cmul(csqr(z), p1) - c, cmul(csqr(z), p2) + c)) + zo) + c;' },
+  113: { name: 'JT2 - Orbits',            iter: 'z = fn1(z); z = cmul(fn2(cmul(cmul(p1, z), ctan(z))), csqr(z)) + cmul(p2, c)/2.14;' },
+  131: { name: 'JT102 - Terra',           iter: 'z = fn1(z); z = cmul(csqr(z), cpow(fn2(csin(z)), ctan(z))) - c;' },
+  134: { name: 'JT104 - Meditation',
+         iter: 'z = fn1(z); z = cmul(fn2(cdiv(csqr(z), p1)), cpow(z, csin(z + p2))) + cdiv(p3, c);' },
+  137: { name: 'JT108 - Floral',          iter: 'z = fn1(z); z = fn2(cdiv(p1, z)) + csqr(z) + c;' },
+  147: { name: 'E.Malinovskis #01',
+         init: 'vec2 cc0 = fn1(vec2(cr, ci)); cr = cc0.x; ci = cc0.y;',
+         iter: 'z = fn2(cmul(z, csinh(z))) - csqr(c);' },
+  148: { name: 'Sally Hunter 1',
+         iter: 'z = cdiv(fn1(cmul(p1, csqr(z) + c)), fn2(cmul(p2, ctriple(z) + cmul(c, z) + c)));' },
+};
+
+// 由 FRS 的 Number/Function1/Function2 生成 GLSL（pre: fn 定义；decls: 循环前；text: 循环体）
+function buildBuiltin(fr) {
+  const numId = num(fr, 'number', -1);
+  const bf = BUILTIN[numId];
+  if (!bf) return null;
+  const f1 = num(fr, 'function1', 0), f2 = num(fr, 'function2', 0);
+  const fnDef = (nm, idx) => {
+    const expr = FN_GLSL[idx] || 'q';
+    return `vec2 ${nm}(vec2 q){ q = clamp(q, vec2(-1e9), vec2(1e9)); return ${expr}; }`;
+  };
+  const decls = [
+    'vec2 zo = vec2(x, y);',
+    'vec2 p1 = vec2(p1r, p1i), p2 = vec2(p2r, p2i), p3 = vec2(p3r, p3i);',
+    bf.state || '',
+    bf.init || '',
+  ].filter(Boolean).join('\n');
+  const body = [
+    'vec2 z = vec2(x, y), c = vec2(cr, ci);',
+    'vec2 zprev = z;',
+    bf.iter,
+    'x = z.x; y = z.y; cr = c.x; ci = c.y;',
+    bf.conv ? 'if (dot(z - zprev, z - zprev) < u_ctol) { n = float(i); break; }' : '',
+  ].filter(Boolean).join('\n');
+  return {
+    pre: fnDef('fn1', f1) + '\n' + fnDef('fn2', f2),
+    decls, text: body,
+    label: `#${numId}「${bf.name}」(Fn1=${FN_NAMES[f1] || f1}, Fn2=${FN_NAMES[f2] || f2})`,
+  };
+}
+
 const indent = text => text.split('\n').map(l => '    ' + l).join('\n');
 
 // ======================= 调色板 =======================
@@ -604,7 +792,7 @@ if (!gl) document.getElementById('status').textContent = '⚠ 此浏览器不支
 
 const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
 
-function fragSrc(decls, code) {
+function fragSrc(decls, code, pre) {
   return `precision highp float;
 uniform vec2 u_res;
 uniform vec2 u_center;
@@ -617,15 +805,19 @@ uniform float u_bailout;
 uniform float u_maxIter;
 uniform vec2 u_cval;
 uniform bool u_julia;
+uniform bool u_inverted;
+uniform float u_ctol;
 uniform vec3 u_inside;
 uniform sampler2D u_pal;
 uniform float p1r, p1i, p2r, p2i, p3r, p3i, p4r, p4i;
 #define sqr(a) ((a)*(a))
-
+${CLIB}
+${pre || ''}
 void main() {
   vec2 d = (gl_FragCoord.xy / u_res - 0.5) * vec2(1.0, u_res.y / u_res.x) * u_scale;
   float ca = cos(u_rot), sa = sin(u_rot);
   vec2 p = vec2(ca*d.x - sa*d.y, sa*d.x + ca*d.y) + u_center;
+  if (u_inverted) p = crecip(p);
   float x = p.x, y = p.y;
   float cr = u_julia ? u_cval.x : p.x;
   float ci = u_julia ? u_cval.y : p.y;
@@ -652,7 +844,7 @@ ${code}
 
 let prog = null, palTex = null;
 
-function compile(decls, code) {
+function compile(decls, code, pre) {
   const mk = (type, src) => {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
@@ -662,7 +854,7 @@ function compile(decls, code) {
   };
   const p = gl.createProgram();
   gl.attachShader(p, mk(gl.VERTEX_SHADER, VS));
-  gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fragSrc(decls, code)));
+  gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fragSrc(decls, code, pre)));
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   if (prog) gl.deleteProgram(prog);
@@ -697,6 +889,8 @@ const S = {
   density: 9.3, offset: 0, mapmode: 0,
   maxIter: 350, bailout: 400,
   julia: true, cval: [1, 0.5],
+  inverted: false,
+  builtinCtx: null,   // 内置公式的 fn1/fn2 定义与循环前声明（公式编辑重编译时要带上）
   inside: [0, 0, 0],
   params: { p1r:0, p1i:0, p2r:0, p2i:0, p3r:0, p3i:0, p4r:0, p4i:0 },
   paramRange: 2,      // 公式参数滑块以当前值为中心的半宽（微调用）
@@ -743,14 +937,28 @@ function loadFRS(text, name) {
   S.inside = [num(co,'infinityred',0)/255, num(co,'infinitygreen',0)/255, num(co,'infinityblue',0)/255];
   S.home = { center: [...S.center], scale: S.scale, rot: S.rot };
 
+  S.inverted = num(fr, 'inverted', 0) >= 1;
+  // FE 的 Strange 字段 = Newton 型公式的收敛阈值 |ΔZ|（收敛即按迭代数着色）
+  const strange = num(fr, 'strange', 0.01);
+  S.ctol = Math.max(strange * strange, 1e-13);
+
   const notes = [];
-  let tf;
+  let tf, builtinLabel = '';
   if (sec['userfrm'] && parseInt(sec['userfrm'].stringcount || '0') > 0) {
     tf = translateFormula(sec['userfrm']);
     if (tf.approx) notes.push('FuncDisp 以恒等替代（近似）');
+    S.builtinCtx = null;
   } else {
-    tf = FALLBACK;
-    notes.push(`内置公式 #${num(fr,'function1',0)} 未实现，以 z²+c 代替`);
+    const bi = buildBuiltin(fr);
+    if (bi) {
+      tf = bi;
+      builtinLabel = '内置公式 ' + bi.label;
+      S.builtinCtx = { pre: bi.pre, decls: bi.decls };
+    } else {
+      tf = FALLBACK;
+      S.builtinCtx = null;
+      notes.push(`内置公式 #${num(fr,'number',0)} 未实现，以 z²+c 代替`);
+    }
   }
 
   const pal = paletteFromFRS(sec);
@@ -762,9 +970,10 @@ function loadFRS(text, name) {
   syncPalSelUI();
 
   try {
-    compile('', indent(tf.text));
+    compile(indent(tf.decls || ''), indent(tf.text), tf.pre || '');
+    const extra = [builtinLabel, ...notes].filter(Boolean).join('；');
     document.getElementById('status').textContent =
-      (notes.length ? '≈ ' : '✓ ') + '已载入 ' + (name || '') + (notes.length ? ' — ' + notes.join('；') : '');
+      (notes.length ? '≈ ' : '✓ ') + '已载入 ' + (name || '') + (extra ? ' — ' + extra : '');
   } catch (e) {
     document.getElementById('status').textContent = '⚠ ' + name + ' 着色器编译失败: ' + e.message;
   }
@@ -799,6 +1008,8 @@ function render() {
     gl.uniform1f(u('u_maxIter'), Math.min(S.maxIter, 2000));
     gl.uniform2f(u('u_cval'), S.cval[0], S.cval[1]);
     gl.uniform1i(u('u_julia'), S.julia ? 1 : 0);
+    gl.uniform1i(u('u_inverted'), S.inverted ? 1 : 0);
+    gl.uniform1f(u('u_ctol'), S.ctol || 1e-13);
     gl.uniform3f(u('u_inside'), S.inside[0], S.inside[1], S.inside[2]);
     gl.uniform1i(u('u_pal'), 0);
     for (const k in S.params) gl.uniform1f(u(k), S.params[k]);
@@ -1272,7 +1483,9 @@ $('ah').addEventListener('input', customAspect);
 function usedParams() {
   const text = $('formula').value.toLowerCase();
   const all = ['p1r','p1i','p2r','p2i','p3r','p3i','p4r','p4i','cr','ci'];
-  const used = all.filter(k => new RegExp('\\b' + k + '\\b').test(text));
+  const used = all.filter(k =>
+    new RegExp('\\b' + k + '\\b').test(text) ||
+    new RegExp('\\b' + k.slice(0, 2) + '\\b').test(text));   // 内置公式用 vec2 名（p1/p2/p3/c…）
   return used.length ? used : all;   // 兜底：解析不到就全显示
 }
 
@@ -1328,7 +1541,8 @@ $('resetview').addEventListener('click', () => {
 function applyFormula(silent) {
   const text = $('formula').value;
   try {
-    compile('', indent(text));
+    const ctx = S.builtinCtx || {};
+    compile(indent(ctx.decls || ''), indent(text), ctx.pre || '');
     $('status').textContent = '✓ 公式已应用';
     buildParamSliders();   // 公式变了，按新公式用到的参数重建滑块
     render();

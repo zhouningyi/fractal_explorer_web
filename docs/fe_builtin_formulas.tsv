@@ -1,0 +1,157 @@
+idx	cat	name	hint	x0	y0	w0	nParams	useFn	mode	A	B
+-1	0	-		-2.4	2.4	4.8	0	0	0	0	0
+-1	0	-		-2.4	2.4	4.8	0	0	0	0	0
+-1	0	-		-2.4	2.4	4.8	0	0	0	0	0
+-1	0	-		-2.4	2.4	4.8	0	0	0	0	0
+-1	0	-		-2.4	2.4	4.8	0	0	0	0	0
+-1	0	-		-2.4	2.4	4.8	0	0	0	0	0
+-1	0	-		-2.4	2.4	4.8	0	0	0	0	0
+-1	0	-		-2.4	2.4	4.8	0	0	0	0	0
+-1	0	-		-2.4	2.4	4.8	0	0	0	0	0
+0	1	Classic Mandelbrot	Z=Fn1(Z); Z=Z*Z + Fn2(C)	-2.2	1.4	2.8	0	1	2	0	0
+1	1	Cubed Mandelbrot	Z=Fn1(Z); Z=Z^3 + Fn2(C)	-1.6	1.6	3.2	0	1	2	0	0
+2	1	Four Mandelbrot	Z=Fn1(Z); Z=Z^4 + Fn2(C)	-1.6	1.6	3.2	0	1	2	0	0
+3	1	Fifth Mandelbrot	Z=Fn1(Z); Z=Z^5 + Fn2(C)	-1.1	1.0	2.2	0	1	2	0	0
+4	1	Eighth Mandelbrot	Z=Fn1(Z); Z=Z^8 + Fn2(C)	-1.2	1.1	2.4	0	1	2	0	0
+5	1	Optimized 1	Z=Z*Z*Z + Fn1(Z*Z) + Fn2(C)	-1.8	1.4	2.8	0	1	2	0	0
+6	1	Optimized 2	Z=Fn1(Z): Z=Z*Z*Z + Fn2(Z*Z) + 2*Z + C	-1.8	1.4	2.8	0	1	2	0	0
+7	1	Optimized 3	Z=Fn1(Z); Z=Z*Z + Z + Fn2(C)	-2.2	1.4	2.8	0	1	2	0	0
+8	1	Optimized 4	Z=Fn1(Z); Z=Z*Z + [pixel] + Fn2(C)	-1.2	0.8	1.6	0	1	2	0	0
+9	7	Spider	Z=C°=Z°: Z=Z*Z+Fn1(C)+Julie; C=C/2+Fn2(Z)"	-2.2	1.5	3.2	0	1	2	0	0
+10	7	BarnsleyM1	Z=Z°: Z=Fn1|Fn2(Z-Sign(real(Z))*Z°	-2.1	2.1	4.2	0	1	2	0	0
+11	7	Sierpinski	Z=Y>.5:(2*X,2*Y-1); X>.5:(2*X-1,2*Y); (2*X,2*Y)	-2.1	2.1	4.2	0	0	0	0	0
+12	7	Manowar	Z1=Z=Z°: Z=Z*Z+Z1+Z°; Z1=Fn1(Z)	-1.4	1.0	2.0	0	1	1	0	0
+13	8	Tangent	Z=Z*Tan(Z) + C	-2.1	2.1	4.2	0	1	0	0	0
+14	2	2nd Mandel/Newton	Z=Fn1(Z); Z=Z-((Z*Z-Z)/(2*Z-1)) + Fn2(Z°)	-2.0	4.0	8.0	0	1	2	0	0
+15	2	3rd Mandel/Newton	Z=Fn1(Z); Z=Z-((Z^3-Z)/(3*Z*Z-1)) + Fn2(Z°)	-3.5	3.5	7.0	0	1	2	0	0
+17	1	Super Mandel	Z=Fn1(Z); Z=Z*Z + Fn2(C) + P1	-5.0	5.0	10.0	1	1	2	0	0
+18	7	Julia PNS	Z=Fn1(Z); Z=Conj(-(Z*Z) + P1	-2.2	2.2	4.4	1	0	1	0	0
+19	1	Generalized Mandel	Z=Fn1(Z^P1) + Fn2(C)	-2.2	2.2	4.4	1	1	2	0	0
+20	6	Quartic "phoenix"	Y°=0: Z=Z*Z+Z/2+Z°; X=Z*Z+Y/2+Z°; Y=Fn1(Z); Z=X	-2.0	2.0	4.0	0	1	1	0	0
+21	1	Talis	Z=Fn1(Z); Z=(Z*Z)/(P1+Z)+C	-2.1	2.1	4.2	1	1	1	0	0
+22	8	Sinus and Cosinus	Z=Fn1(Sin(Z)) * Fn2(Cos(C))	-2.2	2.2	4.4	0	1	2	0	0
+23	4	Sharon Webb 14	Z=(Sin(Z*Z)*Fn1(Z)/2)^2+Z°	-2.1	2.1	4.2	0	1	1	0	0
+24	2	3rd Newton variation 1	Z=Fn1(Z); Z=Z-(Z*Z*Z*Z°-Z*Z°-1)/(3*Z*Z*Z°)	-2.2	2.2	4.4	0	1	1	0	0
+25	4	Sharon Webb variation	Z=(Z*Z/P1 + Z°)^2;   For P1=(2,0) - Sharon Space probe	-2.2	2.2	4.4	1	1	0	0	0
+26	4	Sharon Webb variation	Z=Sin((Fn1(Z)+(Z*Z)/P1.real)) + Z°;   For P1.real=.192 - Sharon Butterfly	-2.1	2.1	4.2	1	1	1	0	0
+27	8	Polinomial: Sin(Z)*C	Z=Sin(Z*P1) * C	-2.2	2.2	4.4	1	1	0	0	0
+28	8	Polinomial: Sin(Z*C)	Z=Sin(Z*Z°*P1)	-2.2	2.2	4.4	1	1	0	0	0
+29	8	Polinomial: Sin(Z*Z)*C	Z=Sin(Z*Z)* Z°	-2.2	2.2	4.4	0	1	0	0	0
+30	8	Polinomial: C*(Z*Z+P1)	Z=(Z*Z+P1)*Z°	-2.2	2.2	4.4	1	1	0	0	0
+31	8	C*(Z*Z*Sin(Z*Z)+P1)	Z=(Fn1(Z*Z)*Sin(Z*Z)+P1)*Z°	-2.2	2.2	4.4	1	1	1	0	0
+32	8	Polinomial set 3	C°=Z°: Z2=Fn1(Z); Z=Sin(Z)-C; C=1/(50*Z2)	-2.4	2.4	4.8	0	1	1	0	0
+33	8	Polinomial set 1	C°=Z°: Z=(1-C)*sqr(Z)+Fn1(C*Z^3); C=C+P1	-2.2	2.2	4.4	1	1	1	0	0
+34	1	Mandel variation 1	Z=Fn1(Z); Z=Z*Z*P2-Fn2(Z*P1)-C	-2.4	2.4	4.8	2	1	2	0	0
+35	1	Flipped Mandelbrot	C°=Z°; Z=Fn1(Z): Z=Z*Z+C; C=Fn2(Flip(C)); Good look with jul+filters	-2.4	2.4	4.8	0	1	2	0	0
+36	7	Ajax: the Final Effort	Z°=C°=2/pixel: Z=Z^real(P1)*C^imag(P1)+C	-2.4	2.4	4.8	1	1	0	0	0
+37	7	Alt: xaxis	C°=Z°: Z=Z*Z+C; C=P1/Z-Fn1(C);	-2.4	2.4	4.8	1	1	1	0	0
+38	8	Bessel 1	Z=Sin(Z) / Z * Z°	-3.0	3.0	6.0	0	1	0	0	0
+39	1	Mandel variation 2	C°=Z°: Z=Z*Z-Fn1(C); C=C*C-Fn2(Z)	-2.2	2.2	4.4	0	1	2	0	0
+40	1	Mandel variation 3	C°=Z°: Z=Z*Z*Z-Fn1(C); C=C*C*C-Fn2(Z)	-2.2	2.2	4.4	0	1	2	0	0
+42	7	XYaxis	Z1=Z°, Z2=P1: Z3=Z1; Z1=Z1*Z+Z2; Z2=Fn1(Z); Z=T	-2.5	2.5	5.0	1	0	1	0	0
+43	4	Karl Geigl #002	C°=Sin(Z°): Z=Z*Z+C; Z=Fn1(Z)*Z/C	-2.2	2.2	4.4	0	1	1	0	0
+44	4	Karl Geigl #011	C =Z°*Z°/Z+Fn1(Z);  Z=(Z°*C)^2	-2.2	2.2	4.4	0	0	1	0	0
+45	8	Polinomial set 2	Z=Log(real(P1)*Z°*Z) + Fn1(Z)	-2.2	2.2	4.4	1	1	1	0	0
+46	1	Mandel variation 4	C°=Z°: Z=CFlip(Z*Z+Fn1(C)); C=Fn2(C)*P1+Z	-2.4	2.4	4.8	1	1	2	0	0
+47	1	Cube Mandel variation	C°=Z°: Z=Z*Z*Z+C; C=Fn2(C)*P1+Fn1(Z)	-2.4	2.4	4.8	1	1	2	0	0
+48	1	Mandel variation 5	C°=Z°; Z1°=0: Z=Z*Z+Z1; Z1=Fn2(C-Fn1(Z)); C=C*P1	-2.4	2.4	4.8	1	1	2	0	0
+49	8	Cosh(inv/Z)	inv=1/pixel+p1:  Z=Cosh(inv/Z)+C	-2.2	2.2	4.4	1	1	0	0	0
+50	8	Crentura variation	Z=C/(Z*Z)+ C + P1; Z=(Sin(Z)+P2) * Fn1(Z)	-2.2	2.2	4.4	2	1	1	0	0
+51	4	CubicFN by Ron Barnett	Z=Fn1((Z-1)*(Z-1)*(Z+1)) - C*P1 + P2	-2.2	2.2	4.4	2	1	1	23	0
+52	1	Curfew variation	Z=Z + C + P1;  Z=Z * Fn1((1/C)/(1/Z))	-2.2	2.2	4.4	1	1	1	23	0
+53	4	Karl Geigl #104 (var)	Z°=P1/Z°, X=Sin(C°): Z=Fn1(Z*Z+X)*P2/X	-2.2	2.2	4.4	2	1	1	0	0
+54	4	Karl Geigl #105a	Z = Sin(Fn1(C)/Sinh(Z)) (Good with Julie)	-2.2	2.2	4.4	0	1	1	0	0
+55	4	Karl Geigl #105b	Z = Sin(Fn1(C)/Sin(Z))  (Good with Julie)	-2.2	2.2	4.4	0	1	1	0	0
+56	4	Karl Geigl #105c	Z = Sin(Fn1(C)/Conj(Z)) (Good with Julie)	-2.2	2.2	4.4	0	1	1	0	0
+57	2	Newton var by R.Girvan	Z=Fn1(Z); Z=Z-(P1*(Z*Z*Z-1)/(3*Z*Z))+C	-2.2	2.2	4.4	1	1	1	0	0
+58	7	Four	t=Z; Z=Fn2(Z^3-C); C=Fn1(t)	-2.4	2.4	4.8	0	1	2	0	0
+59	8	Polinomial set 4	Z=(cabs(Z)/Z^4) - Fn1(Z) + C	-2.1	2.1	4.2	0	1	1	0	0
+60	4	Sylvie Gallet 2-02	A=3*Z°*Z°:  Z=Z*Z*Z - A*Fn1(Z) + Fn2(C)	-2.2	2.2	4.2	0	1	2	0	0
+61	8	Guiatr 1	Z=Log(Z) / Fn1(Z) + C	-4.0	4.0	8.0	0	1	1	23	0
+62	7	Harpo 1	x=Z.r; y=Z.i; Z.r=P1.r*6*x*y*y-x*x*x+P1.r+0.6; Z.i=y*y*y-P2.i*6*x*x*y+P1.i-0.5	-2.1	2.1	4.2	2	0	0	0	0
+63	7	Ikenaga4BIO	Z=Fn1(Z*Z) * Z*Z*(C-P1) - C	-2.2	2.2	4.4	1	1	1	0	0
+64	1	Talis variation 2	Z=Fn1(Z); Z=(Z*Z*Z+P1)/(Z*Z+P2)+C	-2.2	2.2	4.4	2	1	1	0	0
+65	1	Talis variation 3	Z=Fn1(Z); Z=(Z*Z*Z*Z+P1)/(Z*Z-Fn1(Z)+P2)+C	-2.2	2.2	4.4	2	1	1	0	0
+66	1	Talis variation 1	Z=Fn1(Z); Z=(Z*Z-Z+P1)/(Z+P2)+C	-2.2	2.2	4.4	2	1	1	0	0
+67	1	Mandel/Talis	Z=Z*Z+Fn1(C); C=(C*C)/(C+P1)+Fn2(Z)	-2.2	2.2	4.4	1	1	1	0	0
+68	2	Twister Weed variat.	Z=Fn2(Z); Z=Z-Fn1(Z*P2)*((Z*Z*Z-P1)/(3*Z*Z))+Z°	-3.5	3.5	7.0	2	1	2	27	0
+69	2	4th Mandel/Newton	Z=Fn1(Z); Z=Z-((Z^4-Z)/(4*Z*Z*Z-1))+Z°	-3.5	3.5	7.0	0	1	1	0	0
+70	2	5th Mandel/Newton var	Z=Fn1(Z); Z=Z-((Z^5+Z^4*Z°-Sin(Z))/(5*Z^4+Z^3*Z°-Cos(Z)))	-3.5	3.5	7.0	0	1	1	0	0
+71	6	"Phoenix" II	z2=0: z1=Fn1(Z);  Z=Z*Z+real.Z°+imag.Z°*z2; z2=z1;	-2.2	2.2	4.4	0	1	1	0	0
+72	8	Polinomial: Cos(Z)*C	Z=Cos(Z*P1) * C	-2.2	2.2	4.4	1	1	0	0	0
+73	2	3rd Newton variation 2	Z=Fn1(Z); Z=(Z-(Z*Z*Z-1)/(3*Z*Z))^3*Z°	-2.2	2.2	4.4	0	1	1	0	0
+74	2	4th Newton variation 1	Z=Fn1(Z); Z=Z-(Z*Z*Z*Z-Z*P1)/(4*Z*Z*Z-Z*Z-P1)+Z°	-2.2	2.2	4.4	1	1	1	0	0
+75	8	Cos(Z)/(Z*Z)+1/C	Z=Cos(Z) / Fn1(Z*Z) + 1/C	-2.2	2.2	4.4	0	1	1	0	0
+76	2	3rd Newton variation 3	Z=Fn1(Z); Z=Z-(Z*Z*Z+Z*Z-Z+Z°)/(3*Z*Z+2*Z-P1)+Z°	-2.2	2.2	4.4	1	1	1	0	0
+77	2	4th Newton variation 2	Z=Fn1(Z); Z=Z-(Z*Z*Z*Z+Z*Z*Z°-Z)/(4*Z*Z*Z+2*Z*Z°-1)+Z°	-2.2	2.2	4.4	0	1	1	0	0
+78	2	6th Mandel/Newton var	Z=Fn1(Z); Z=Z-((Z^6+Z^5*Z°-Sin(Z)+P1)/(6*Z^5+5*Z^4*Z°-Cos(Z)))+Z°	-3.5	3.5	7.0	1	1	1	0	0
+79	2	6th Mandel/Newton var	Z=Fn1(Z); Z=Z-((Z^6+Z^4*P2-Sin(Z)+P1)/(6*Z^5+4*Z^3*Z°-Cos(Z)))+Z°	-3.5	3.5	7.0	2	1	1	0	0
+80	2	4th+3rd Newton var	Z=Fn1(Z); Z=Z-((Z^4+P1*Z*Z*Z-Z)/(4*Z*Z*Z+P1*3*Z^2-1))+Z°	-3.5	3.5	7.0	1	1	1	0	0
+81	2	Generalized Newton	Z=Fn1(Z); N=P1.r; Z=((N-1)*Z^N+P2)/(N*Z^(N-1))+P3	-3.0	3.0	6.0	3	0	1	0	0
+82	2	Generalized Newton II	Z=Fn1(Z); N=P1.r; Z=Z-(P3*Z^N-P3*Z^(N-1)-P2)/(P3*N*Z^(N-1)-Z*P3-Z);  N>2	-3.0	3.0	6.0	3	0	1	0	0
+83	2	4th Newton var	Z=Fn1(Z); Z=Z-((P1*Z*Z*Z*Z-P2*Z+P1)/(4*Z*Z*Z*P1))	-2.0	2.0	4.0	2	0	1	0	0
+84	8	Guiatr 2	Z=Z / Fn1(Z) + C	-4.0	4.0	8.0	0	1	1	23	0
+85	8	Guiatr 3	Z=Fn1(Z+P1) / Fn2(Z*Z) + C	-2.0	2.0	4.0	1	1	2	0	0
+86	8	Polinom G	Z=P1 / Fn1(Z*Z) + C	-2.0	2.0	4.0	1	1	1	0	0
+87	8	Polinom M	Z=Z*Z ± C ± P1	-2.0	2.0	4.0	1	1	0	0	0
+88	2	Generalized Newton III	Z=Fn1(Z); N=P1.r; Z=Z-(Z^N-Z^(N-1)-P2)/(N*Z^(N-1)-(N-1)*Z*(N-2))+Z°; N>2	-3.0	3.0	6.0	2	1	2	0	0
+89	4	ZMinCosZB (D.Walter)	Z = Z - (Z - cos(Z*Z+Z°))/(1 + sin(Z) + P1)	-2.5	2.5	5.0	1	1	0	0	0
+90	1	Four Mandel variation	Z=Fn1(Z); Z1 = Z*Z/Fn2(C) + P1.real; Z = Z1*Z1 + C	-2.0	2.0	4.0	1	1	2	0	0
+91	4	Guido Limena 1	Formula by Guido Limena (Italy)	-2.2	2.2	4.4	1	1	0	0	0
+92	4	Noel Giffin: ZZ2	A1= A2=0:  t=Z;  Z=Z^A2-A1;  A2=A1;  A1=Fn1(t)+ Fn2(C)	-2.0	2.0	4.0	0	1	2	1	0
+93	4	Noel Giffin: Scorpio	A1= A2=0:  t=Z;  Z=A1*A1+A2;  A2=A1+Fn2(C);  A1=Fn1(t)	-2.0	2.0	4.0	0	1	2	1	0
+94	4	Jesse McKeown I	Z=Fn1(Z); tmp=Z.imag/P1.imag; Z.imag=Z.real-1+P1.real*tmp*tmp; Z.real=tmp	-2.2	2.2	4.4	1	0	1	0	0
+95	6	Generalized Phoenix 1	z2=0: z1=Fn1(Z);  Z=Z^P1 + P2*Z + P3*z2; z2=z1;	-2.2	2.2	4.4	3	0	1	0	0
+96	6	Generalized Phoenix 2	z2=0: z1=Fn1(Z);  Z=Z^P1 + P3*Z^P2 + Z°*z2; z2=z1;	-2.2	2.2	4.4	3	1	1	0	0
+97	2	Generalized Newton IV	Z=Fn1(Z); N=P1.r; Z=Z-(P2*Z^N-P3*Z+1)/(P2*N*Z^(N-1)-P3)+Fn2(Z°);  N>1	-3.0	3.0	6.0	3	1	2	0	0
+98	8	Polinomial: Fn(t)*t+C	t=Fn1(Z);  Z=Fn2(t) * t + C * P1	-2.2	2.2	4.4	1	1	2	29	23
+99	8	CBAP: Z*Z*Z-aa3*Z+b	Formula ¹3 from Flarium24	-2.2	2.2	4.4	1	1	2	0	0
+100	2	3rd Newton variation 4	Z=Fn1(Z); Z=Z-(Z*Z*Z*Z°-P1)/(3*Z*Z*Z°); Z=Z*Z*Z°+Z°	-2.2	2.2	4.4	1	1	1	0	0
+101	2	4th Newton variation 3	Z=Fn1(Z); Z=Z-(Z*Z*Z*Z*Z°-Z*P1+Z°)/(4*Z*Z*Z*Z°)+P2	-2.2	2.2	4.4	2	1	1	0	0
+102	4	Jesse McKeown II	P1=3*P1;  Z=Fn1(Z);  Z=Z-(Z^P1-1)/P1 + Fn2(Z°)	-2.5	2.5	5.0	1	0	2	0	0
+103	4	Jesse McKeown III	Z=Fn1(Z); Z=Z-(Z^P1-1)/Z + Fn2(Z°)	-2.5	2.5	5.0	1	1	2	0	0
+104	2	5th Mandel/Newton	Z=Fn1(Z); Z=Z-((Z^5-P1*Z)/(5*Z*Z*Z*Z-P1))+Z°	-3.5	3.5	7.0	1	1	1	0	0
+105	8	Polinom C-FnC	Z=Fn1(Z);  Z=Z*Z + C;  C=C + P1 * Fn2(C)	-2.0	1.5	3.0	1	1	2	0	0
+106	7	RCL Pick 4	Z = Fn1(Z);  Z = Z*C - C/(Z*Z+P1)	-2.0	2.0	4.0	1	1	1	0	0
+107	3	SuperNewton I	Z=Fn1(Z); A=Z-(Z*Z*Z-P1)/(3*Z*Z); A=Fn2(A); Z=A-(A^4-P2)/(4*A*A)	-3.0	3.0	6.0	2	1	2	0	0
+108	3	SuperNewton II	Z=Fn1(Z); A=Z-(Z*Z*Z*C-Z*C-P1)/(3*Z*Z*C-C); A=Fn2(A); Z=A-(A^4*C-A-P2)/(4*A^3*C-1)	-3.0	3.0	6.0	2	1	2	0	0
+109	8	Polinom SF	Z=Fn1(Z);  Z=(Fn2((Z*Z*P1-C)/(Z*Z*P2+C)) + Pixel)^2 + C	-2.2	2.2	4.4	2	1	2	0	0
+110	1	Reminder 1	Z=(CAbs2(Fn1(Z^P1)))^(Fn2(1/C))	-2.1	2.1	4.2	1	1	2	0	0
+111	4	Toby  1	Z=Fn1(Z^P1-P2)/Fn2(CReal(C-P3)^CImag(C-P4))	-2.5	2.5	5.0	4	1	2	0	0
+112	5	JT1 - Eyes	Z=Fn1(Z); Z=P1*(Z/23)*Fn2((Z+CTan(Z)))+Z+P2*C/1.1	-2.0	2.0	4.0	2	1	2	0	0
+113	5	JT2 - Orbits	Z=Fn1(Z); Z=Fn2(P1*Z*CTan(Z)) * sqr(Z) + P2*C/2.14	-3.0	3.0	6.0	2	1	2	0	0
+114	5	JT5 - Tower of Hanoi	PX=C: Z=Fn1(CTan(Z)-PX); PX=Fn2(P1+1/(12*Z))	-3.0	3.0	6.0	1	1	2	0	0
+115	5	JT7 - Star	Z=Fn1(Z); Z=Fn2(Z*Z*CSin(Z+P1)) + P2*C	-3.0	3.0	6.0	2	1	2	0	0
+116	5	JT9 - Dragon	Z=Fn1(Z); Z=Z*Z + Fn2((Z+C)*Z*Z) - CSin(Z+P1) + P2*C	-1.0	0.8	1.6	2	1	2	0	0
+117	5	JT11 - Birdy	Z=Fn1(Z); Z=Fn2(CSqrt(Z)*CAtan(Z+P1)) + C	-1.0	1.0	2.0	1	1	2	0	0
+118	5	JT13 - Dahlia	Z=Fn1(Z); Z=Z*(C+P1) + Fn2(Z*Z*Z + Z*Z*P3 + P2) + C	-2.2	1.5	3.0	3	1	2	0	0
+119	5	JT15 - Trisome	Z=Fn1(Z); Z=Fn2(CSinh(Z*3.14)^2 + P1) + C	-1.4	1.4	2.8	1	1	2	0	0
+120	5	JT16 - Rose Garden	Z=Fn1(Z); Z=Fn2(Z*Z + Z*P1) - Z*C	-3.2	2.7	5.4	1	1	2	0	0
+121	7	Fiddling22	Pt1=10*P1, Pt2=10*P2: Z=Fn1(Fn2(Pt2*Z^Pt1)) * Fn2(Fn1(Pt1*z^Pt2)) * C [©1999,Aubrey Minnick]	-3.0	3.0	6.0	2	1	2	0	0
+122	5	JT20 - Quantum	Z=Fn1(Z); Z=Fn2(P1*Z^5 + CTanh(Z) + P2)	-2.5	2.5	5.0	2	0	2	0	0
+123	5	JT54 - Magelan	Pt1=10*P1; Z=(Z+Fn1(Z))^Pt1 + C + P2*Fn2(Z)	-0.4	0.3	0.6	2	1	2	0	0
+124	8	BWP ¹4	Z=P1; T=Z°:  Z=CSin(Z)-T; T=1/(50*Z*P2)	-4.0	4.0	8.0	2	0	2	0	0
+125	8	BWP ¹7	Z=P1; T=Z°:  Z=CTanh(Z)-T; T=1/(50*Z*P2)	-2.0	2.0	4.0	2	0	2	0	0
+126	5	JT8 - Big spiral	Z=Fn1(Z); Z=Fn2(Z*(P1)^Z) + Z*Z + C	-2.0	2.0	4.0	1	1	2	0	0
+127	5	JT17 - Liliput	Z=Fn1(Z); Z=Z*Fn2((Z+C*P1)^Sin(C))	-1.1	0.3	0.6	1	1	2	0	0
+128	5	JT70 - Maskit	[C=Z], Z=P1: Z=Fn1(Z); Z=(Z*(Z/3-P2)+P3)*C; Z=Z*Fn2(Z)	-2.0	2.0	4.0	3	1	2	0	0
+129	8	GFP fod 01	Z=Fn1(Z): x=P1*Z/(1+Z^3); y=P1*Z*Z/(1+Z^3); Z=Fn1(Z^P3) + P2*(Fn2(x) + fn2(y))	-2.4	2.4	4.8	3	0	2	0	0
+130	5	JT101 - Marigold	Z=Fn1(Z); Z=P1*Z*Z/CSin(Z) + Fn2(Z*C/(10+P2)) + C	-2.0	2.0	4.0	2	1	2	0	0
+131	5	JT102 - Terra	Z=Fn1(Z); Z=Z*Z*Fn2(CSin(Z))^CTan(Z) - C	-2.0	2.0	4.0	0	1	2	0	0
+132	5	JT103 - Blue Corn	Z=Fn1(Z); Z=Z - P1*(Z^5-Z^4-Z^3)/(7*Z^5+Z^4+Z) - Fn2(P2*3*Z^CSin(Z)) + 2*C	-2.0	2.0	4.0	2	1	2	0	0
+133	5	JT119 - Hearts	Z=Fn1(Z); Z=(Z+P1)^Fn2(Z+P2) + C	-2.5	2.5	5.0	2	1	2	0	0
+134	5	JT104 - Meditation	Z=Fn1(Z); Z=Fn2(Z*Z/P1)*Z^CSin(Z+P2) + P3/C	-3.0	3.0	6.0	3	1	2	0	0
+135	5	JT105 - Nirvana	Z=Fn1(Z); Z=(Z*Z+P1)/Z^Fn2(Z+P2) + C	-3.0	3.0	6.0	2	1	2	0	0
+136	5	JT106 - Minerals	Z=Z*Fn1(Z-(Z^3-P1*Z)/(Z^3)+Z^Fn2(P2*Z))	-4.0	4.0	8.0	2	0	2	0	0
+137	5	JT108 - Floral	Z=Fn1(Z); Z=Fn2(P1/Z) + Z*Z + C	-3.0	3.0	6.0	1	1	2	0	0
+138	5	JT109 - Pop Art	Z=Fn1(Z); Z=Fn2(Z*Z^CSin(P1*Z)) + Z*(Z+P2) + C;  Z=Z*Z + C	-2.8	2.0	4.0	2	1	2	0	0
+139	5	JT110 - India	Z=Fn1(Z); Z=P1*C/Z - Z*Z^Fn2(Z*P2) + C	-2.8	2.0	4.0	2	1	2	0	0
+140	5	JT113 - Wood	Z=P1 + Z*Z*Fn1(Z*P2) + Fn2(Z*P3)*C + C	-2.0	2.0	4.0	3	1	2	0	0
+141	5	JT116 - Wing	Z=P1*Fn2(Z*Z*Z/C) + P2*Z*Z*Fn1(Z) + P3*Z^Fn1(Z) + C	-2.2	1.5	3.0	3	1	2	0	0
+142	5	JT118 - Venice	Z=Fn1(Z); Z=P1*C*Z^Fn2(Z+P2) + Fn2(Z*Z+P3)*Z*Z + C*P1	-3.0	3.0	6.0	3	1	2	0	0
+143	4	L.Allison  May 15, 97	C=P1*Ln(Z°^5): T=P2*Fn1(Z)+C; Z=C*Fn2((P3-T*T)/(P3+T*T))	-2.0	2.0	4.0	3	1	2	0	0
+144	4	Luke Plant: Mnd+Newton	Luke Plant: lp.ufm [Newton-MSet-Mix1]	-2.0	2.0	4.0	3	0	2	0	0
+145	1	Z^4 + Z^3 + Z^2 + C	Z = Fn1(P1*Z^4) + Fn2(P2*Z^3) + P3*Z^2 + C	-2.0	2.0	4.0	3	1	2	0	0
+146	4	(z*z)^(c*c) by Gerson	Z = Fn1(Z*Z+P1)^Fn2(C*C+P2)	-2.5	2.5	5.0	2	1	2	0	0
+147	4	E.Malinovskis #01	C°:=Fn1(C°); Z:=Fn2(Z*CSinh(Z))-C*C	-2.2	2.2	4.4	2	1	2	0	0
+148	4	Sally Hunter 1	Fn1(P1*(Z*Z + C)) / Fn2(P2*(Z*Z*Z + C*Z + C))	-2.5	2.5	5.0	2	1	2	0	0
