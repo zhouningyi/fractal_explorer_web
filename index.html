@@ -1467,7 +1467,11 @@ function syncAspectUI() {
   if (S.aspectMode === 'orig') { sel.value = 'orig'; cust.style.display = 'none'; return; }
   const preset = [...sel.options].find(o => o.value !== 'orig' && o.value !== 'custom' && Math.abs(parseFloat(o.value) - S.aspectMode) < 1e-3);
   if (preset) { sel.value = preset.value; cust.style.display = 'none'; }
-  else { sel.value = 'custom'; cust.style.display = 'flex'; }
+  else {
+    sel.value = 'custom'; cust.style.display = 'flex';
+    const w = +$('aw').value || 16;                     // 按恢复的比例回填 ah，使输入框与实际画幅一致
+    $('ah').value = Math.round(w * S.aspectMode) || 1;
+  }
 }
 $('aspect').addEventListener('change', e => {
   const v = e.target.value;
@@ -1578,6 +1582,7 @@ function currentOver() {
     density: S.density, offset: S.offset, mapmode: S.mapmode,
     maxIter: S.maxIter, bailout: S.bailout,
     params: S.params, cval: S.cval, paramRange: S.paramRange, aspectMode: S.aspectMode,
+    aw: +$('aw').value || 16, ah: +$('ah').value || 9,   // 自定义画幅原始输入，精确往返
     palNodes: S.palNodes, palSel: S.palSelKey, formula: $('formula').value,
   };
 }
@@ -1597,7 +1602,9 @@ function applyOver(o) {
     if (o.params) Object.assign(S.params, o.params);
     if (Array.isArray(o.cval)) S.cval = o.cval;
     if (typeof o.paramRange === 'number') S.paramRange = o.paramRange;
-    if (o.aspectMode !== undefined) { S.aspectMode = o.aspectMode; S.aspect = o.aspectMode === 'orig' ? S.frsAspect : o.aspectMode; syncAspectUI(); }
+    if (typeof o.aw === 'number') $('aw').value = o.aw;   // 先回填自定义画幅输入，再由 syncAspectUI 决定是否显示
+    if (typeof o.ah === 'number') $('ah').value = o.ah;
+    if (o.aspectMode !== undefined) { S.aspectMode = o.aspectMode; syncAspectUI(); applyAspectMode(); }   // applyAspectMode 会 resize 画布，否则自定义画幅刷新后丢失
     if (Array.isArray(o.palNodes) && o.palNodes.length >= 2) {
       S.palNodes = o.palNodes;
       uploadPalette();
