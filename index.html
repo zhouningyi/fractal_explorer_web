@@ -128,6 +128,7 @@
   #toolbar button { flex: 0 0 auto; }
   #toolbar #save { background: #2c4a63; border-color: #3a6488; }
   #toolbar #save:hover { border-color: var(--accent); }
+  #toolbar button:disabled { opacity: .38; cursor: default; }
   #rangesel { float: right; display: inline-flex; gap: 3px; text-transform: none; letter-spacing: 0; }
   #rangesel button { padding: 1px 6px; font-size: 10px; }
   #rangesel button.on { border-color: var(--accent); color: var(--accent); }
@@ -350,6 +351,8 @@
     <button id="savepng">保存 PNG</button>
     <button id="revertformula" title="还原到 FRS 原始状态">还原</button>
     <button id="resetview">复位视图</button>
+    <button id="undo" title="撤销 ⌘Z" disabled>↶ 撤销</button>
+    <button id="redo" title="重做 ⌘⇧Z" disabled>↷ 重做</button>
   </div>
   <div class="sec">
     <b>渐变</b>
@@ -987,6 +990,7 @@ function loadFRS(text, name) {
   syncAspectUI();
   buildParamSliders();
   resize();
+  if (typeof undoReset === 'function') undoReset();   // 新作品 → 撤销历史归零，以此为基线
 }
 
 // ======================= 渲染 =======================
@@ -1612,7 +1616,7 @@ function applyOver(o) {
     }
     S.palSelKey = o.palSel || null;
     syncPalSelUI();
-    if (o.formula && o.formula !== S.frsFormula) {
+    if (o.formula !== undefined && o.formula !== $('formula').value) {   // 与当前编辑框不同才重编译（撤销/重做公式可靠）
       $('formula').value = o.formula;
       applyFormula(true);
     }
@@ -1630,6 +1634,7 @@ function applySession(saved) {
   if (saved.folder !== undefined) currentWorkFolder = saved.folder || '';
   else if (saved.workFolder !== undefined) currentWorkFolder = saved.workFolder || '';
   flushSession();
+  undoReset();                      // 以快照的最终状态为撤销基线（不留回到 FRS 默认的步）
   return true;
 }
 function writeSession() {
@@ -1637,6 +1642,7 @@ function writeSession() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(snapshot())); } catch (e) { /* 隐私模式等场景下静默 */ }
 }
 function saveSession() {           // 防抖：连续拖动时避免频繁写入
+  undoSchedule();                  // 每次渲染后顺带记录撤销步（自身防抖，连续拖动合并成一步）
   clearTimeout(saveT);
   saveT = setTimeout(writeSession, 500);
 }
@@ -1644,6 +1650,69 @@ function flushSession() {          // 立即写入：切换作品 / 页面卸载
   clearTimeout(saveT);
   writeSession();
 }
+
+// ======================= 撤销 / 重做（状态快照栈，最多 40 步） =======================
+// 快照单元 = currentOver()（视图/参数/调色板/公式/画幅），撤销即 applyOver 整体还原。
+const undoStack = [], redoStack = [];
+const UNDO_MAX = 40;
+let undoBase = null;      // 最近一次已提交状态（JSON 串）
+let undoT = null;
+let undoLock = false;     // 应用撤销/加载作品时暂停记录，避免自我触发
+
+function updateUndoUI() {
+  const u = $('undo'), r = $('redo');
+  if (u) { u.disabled = undoStack.length === 0; u.title = `撤销（可回退 ${undoStack.length} 步）  ⌘Z`; }
+  if (r) { r.disabled = redoStack.length === 0; r.title = `重做（可前进 ${redoStack.length} 步）  ⌘⇧Z`; }
+}
+function undoReset() {             // 载入作品/快照后：以当前状态为新基线，清空历史
+  clearTimeout(undoT);
+  undoStack.length = 0; redoStack.length = 0;
+  undoBase = JSON.stringify(currentOver());
+  updateUndoUI();
+}
+function undoCommit() {            // 变更稳定后落一步（与基线不同才记）
+  if (undoLock || undoBase === null) return;
+  const now = JSON.stringify(currentOver());
+  if (now === undoBase) return;
+  undoStack.push(undoBase);
+  if (undoStack.length > UNDO_MAX) undoStack.shift();
+  redoStack.length = 0;
+  undoBase = now;
+  updateUndoUI();
+}
+function undoSchedule() {          // 防抖：连续拖动/微调合并为一步
+  if (undoLock) return;
+  clearTimeout(undoT);
+  undoT = setTimeout(undoCommit, 450);
+}
+function applyUndoState(str) {
+  undoLock = true;
+  try { applyOver(JSON.parse(str)); } finally { undoLock = false; }
+  undoBase = str;
+  updateUndoUI();
+}
+function doUndo() {
+  clearTimeout(undoT); undoCommit();      // 先把手上未提交的编辑落一步
+  if (!undoStack.length) { $('status').textContent = '⛔ 没有可撤销的步骤'; return; }
+  redoStack.push(undoBase);
+  applyUndoState(undoStack.pop());
+  $('status').textContent = `↶ 已撤销 · 还能撤销 ${undoStack.length} 步`;
+}
+function doRedo() {
+  if (!redoStack.length) { $('status').textContent = '⛔ 没有可重做的步骤'; return; }
+  undoStack.push(undoBase);
+  applyUndoState(redoStack.pop());
+  $('status').textContent = `↷ 已重做 · 还能重做 ${redoStack.length} 步`;
+}
+$('undo').addEventListener('click', doUndo);
+$('redo').addEventListener('click', doRedo);
+window.addEventListener('keydown', e => {
+  if (!(e.metaKey || e.ctrlKey) || (e.key || '').toLowerCase() !== 'z') return;
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && ae.type === 'text'))) return;  // 文本框内交给浏览器原生撤销
+  e.preventDefault();
+  if (e.shiftKey) doRedo(); else doUndo();
+});
 window.addEventListener('beforeunload', flushSession);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') flushSession();
@@ -1655,6 +1724,7 @@ function restoreSession() {
   if (!saved || !saved.frs) return false;
   loadFRS(saved.frs, saved.name);
   applyOver(saved.over || {});
+  undoReset();                      // 会话恢复后以恢复态为撤销基线
   currentWorkFolder = saved.workFolder !== undefined ? (saved.workFolder || '')
     : ((saved.name || '').includes('/') ? saved.name.split('/')[0] : '');
   currentSavedId = saved.savedId || null;
