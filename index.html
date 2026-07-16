@@ -123,12 +123,50 @@
   .savedhint { padding: 3px 10px 3px 26px; color: var(--dim); font-size: 11px; font-style: italic; }
   .delsaved { flex: none; background: none; border: none; color: var(--dim); cursor: pointer; padding: 0 4px; font-size: 14px; line-height: 1; }
   .delsaved:hover { color: #ff6b6b; }
-  /* 顶部操作工具栏 */
-  #toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
-  #toolbar button { flex: 0 0 auto; }
+  /* 顶部操作工具栏（sticky 固定） */
+  #toolbar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; flex-wrap: nowrap; align-items: center; gap: 5px;
+    background: var(--panel);
+    margin: 0 -16px 4px; padding: 12px 16px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  #toolbar .tb-gap { flex: 1 1 auto; }         /* 弹性空隙：把右侧按钮组推到右边 */
+  #toolbar button { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; padding: 5px 7px; }
   #toolbar #save { background: #2c4a63; border-color: #3a6488; }
   #toolbar #save:hover { border-color: var(--accent); }
+  #toolbar #genetic { background: #3a2c5a; border-color: #5a4488; }
+  #toolbar #genetic:hover { border-color: #a98bff; }
   #toolbar button:disabled { opacity: .38; cursor: default; }
+  .ic { width: 15px; height: 15px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  /* ---------- 遗传公式模态框 ---------- */
+  #genoModal {
+    position: fixed; inset: 0; z-index: 500;
+    background: rgba(8,10,14,.82); backdrop-filter: blur(3px);
+    display: none; align-items: center; justify-content: center;
+  }
+  #genoModal.open { display: flex; }
+  #genoBox {
+    width: min(92vw, 1040px); max-height: 90vh; display: flex; flex-direction: column;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 20px 80px rgba(0,0,0,.6); overflow: hidden;
+  }
+  #genoHead { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  #genoHead b { font-size: 14px; }
+  #genoTip { color: var(--dim); font-size: 11px; }
+  #genoHead .tb-gap { flex: 1 1 auto; }
+  #genoApply { background: #2c4a63; border-color: #3a6488; }
+  #genoBreed { background: #3a2c5a; border-color: #5a4488; }
+  #genoGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 16px; overflow-y: auto; }
+  .genoCell {
+    position: relative; border: 2px solid transparent; border-radius: 6px; overflow: hidden;
+    cursor: pointer; background: #0c0e12; aspect-ratio: 4 / 3;
+  }
+  .genoCell canvas { width: 100%; height: 100%; display: block; }
+  .genoCell.sel { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(90,160,255,.35); }
+  .genoCell .badge { position: absolute; top: 4px; left: 6px; font-size: 10px; color: #cfe3ff; background: rgba(20,30,50,.7); padding: 1px 5px; border-radius: 8px; }
+  .genoCell.preview::after { content: '预览中'; position: absolute; bottom: 4px; right: 6px; font-size: 10px; color: #fff; background: rgba(44,74,99,.85); padding: 1px 6px; border-radius: 8px; }
+  #toolbar + .sec { border-top: none; margin-top: 4px; padding-top: 0; }   /* 紧贴工具栏的首个分区不重复描边 */
   #rangesel { float: right; display: inline-flex; gap: 3px; text-transform: none; letter-spacing: 0; }
   #rangesel button { padding: 1px 6px; font-size: 10px; }
   #rangesel button.on { border-color: var(--accent); color: var(--accent); }
@@ -192,7 +230,7 @@
     flex: none;
     background: var(--panel);
     border-left: 1px solid var(--line);
-    padding: 14px 16px 40px;
+    padding: 0 16px 40px;          /* 顶部间距由 sticky 工具栏自身提供 */
     overflow-y: auto;
   }
   .sec { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 12px; }
@@ -346,13 +384,15 @@
 
 <div id="panel">
   <div id="toolbar">
-    <button id="save" title="更新当前保存的作品">保存</button>
-    <button id="saveas">另存为</button>
-    <button id="savepng">保存 PNG</button>
-    <button id="revertformula" title="还原到 FRS 原始状态">还原</button>
-    <button id="resetview">复位视图</button>
-    <button id="undo" title="撤销 ⌘Z" disabled>↶ 撤销</button>
-    <button id="redo" title="重做 ⌘⇧Z" disabled>↷ 重做</button>
+    <button id="revertformula" title="还原到 FRS 原始状态"><svg class="ic" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>还原</button>
+    <span class="tb-gap"></span>
+    <button id="genetic" title="遗传算法创造公式"><svg class="ic" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg></button>
+    <button id="undo" title="撤销 ⌘Z" disabled><svg class="ic" viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg></button>
+    <button id="redo" title="重做 ⌘⇧Z" disabled><svg class="ic" viewBox="0 0 24 24"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg></button>
+    <button id="resetview" title="复位视图"><svg class="ic" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
+    <button id="savepng" title="保存 PNG"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></button>
+    <button id="saveas" title="另存为快照"><svg class="ic" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+    <button id="save" title="更新当前保存的作品"><svg class="ic" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>保存</button>
   </div>
   <div class="sec">
     <b>渐变</b>
@@ -441,6 +481,22 @@
 </div>
 
 </div><!-- /fractalView -->
+
+<!-- 遗传公式：缩略图种群，选择→繁殖→应用 -->
+<div id="genoModal">
+  <div id="genoBox">
+    <div id="genoHead">
+      <b>🧬 遗传算法 · 创造公式</b>
+      <span id="genoTip">点缩略图=选为亲本（可多选）并大图预览 · 双击=应用并关闭</span>
+      <span class="tb-gap"></span>
+      <button id="genoRandom" title="全部随机重来">🎲 全随机</button>
+      <button id="genoBreed" title="从选中的亲本繁殖下一代">🧬 繁殖</button>
+      <button id="genoApply" title="把当前预览的公式应用到主视图">✓ 用这个</button>
+      <button id="genoClose" title="关闭（不应用）">✕ 关闭</button>
+    </div>
+    <div id="genoGrid"></div>
+  </div>
+</div>
 
 <iframe id="gsView" title="Gray-Scott 反应扩散"></iframe>
 <iframe id="attrView" title="奇怪吸引子"></iframe>
@@ -1588,6 +1644,7 @@ function currentOver() {
     params: S.params, cval: S.cval, paramRange: S.paramRange, aspectMode: S.aspectMode,
     aw: +$('aw').value || 16, ah: +$('ah').value || 9,   // 自定义画幅原始输入，精确往返
     palNodes: S.palNodes, palSel: S.palSelKey, formula: $('formula').value,
+    builtinCtx: S.builtinCtx,   // 公式的 fn/decls 上下文（遗传公式与内置公式不同），撤销跨类型才可靠
   };
 }
 // 当前作品完整快照（原始 FRS + 覆盖状态），自包含可重现
@@ -1616,6 +1673,7 @@ function applyOver(o) {
     }
     S.palSelKey = o.palSel || null;
     syncPalSelUI();
+    if ('builtinCtx' in o) S.builtinCtx = o.builtinCtx;   // 先还原公式上下文，applyFormula 才能用对的 fn/decls
     if (o.formula !== undefined && o.formula !== $('formula').value) {   // 与当前编辑框不同才重编译（撤销/重做公式可靠）
       $('formula').value = o.formula;
       applyFormula(true);
@@ -1713,6 +1771,260 @@ window.addEventListener('keydown', e => {
   e.preventDefault();
   if (e.shiftKey) doRedo(); else doUndo();
 });
+
+// ======================= 遗传算法：创造公式 =======================
+// 基因组 = 表达式树，节点在复数运算库(CLIB)上组合 z/c/zo/p1/p2/常数，产出新 z。
+// 交互式进化：缩略图种群 → 选亲本 → 交叉+变异繁殖下一代 → 应用到主视图（可撤销）。
+const G_TERMS = ['z', 'c', 'zo', 'p1', 'p2'];
+const G_UNARY = ['csqr','ctriple','ccos','csin','ctan','ctanh','cexp','cln','crecip','csqrt','csinh','ccosh','conj','flip','cabs'];
+const G_BIN   = ['add','sub','cmul','cdiv'];
+const gRnd = n => Math.floor(Math.random() * n);
+const gClone = x => JSON.parse(JSON.stringify(x));
+
+function randGenome(depth) {
+  if (depth <= 0 || Math.random() < 0.30) {
+    if (Math.random() < 0.16) return { t:'const', re:+(Math.random()*2-1).toFixed(2), im:+(Math.random()*2-1).toFixed(2) };
+    return { t:'term', v: G_TERMS[gRnd(G_TERMS.length)] };
+  }
+  if (Math.random() < 0.5) return { t:'un', op: G_UNARY[gRnd(G_UNARY.length)], a: randGenome(depth-1) };
+  return { t:'bin', op: G_BIN[gRnd(G_BIN.length)], a: randGenome(depth-1), b: randGenome(depth-1) };
+}
+function gGLSL(n) {
+  if (n.t === 'term') return n.v;
+  if (n.t === 'const') return `vec2(${n.re.toFixed(3)}, ${n.im.toFixed(3)})`;
+  if (n.t === 'un') {
+    const a = gGLSL(n.a);
+    if (n.op === 'conj') return `vec2((${a}).x, -(${a}).y)`;
+    if (n.op === 'flip') return `(${a}).yx`;
+    if (n.op === 'cabs') return `abs(${a})`;
+    return `${n.op}(${a})`;
+  }
+  const a = gGLSL(n.a), b = gGLSL(n.b);
+  if (n.op === 'add') return `(${a} + ${b})`;
+  if (n.op === 'sub') return `(${a} - ${b})`;
+  return `${n.op}(${a}, ${b})`;
+}
+function gUsesC(n) {
+  if (n.t === 'term') return n.v === 'c';
+  if (n.t === 'const') return false;
+  return gUsesC(n.a) || (n.b ? gUsesC(n.b) : false);
+}
+function gCount(n) { return 1 + (n.a ? gCount(n.a) : 0) + (n.b ? gCount(n.b) : 0); }
+function genomeToFormula(g) {
+  let expr = gGLSL(g);
+  if (!gUsesC(g)) expr = `(${expr} + c)`;                 // 保证是含 c 的分形族，而非静态映射
+  const code = `vec2 z = vec2(x, y), c = vec2(cr, ci);\nz = clamp(${expr}, vec2(-1e9), vec2(1e9));\nx = z.x; y = z.y;`;
+  const decls = `vec2 zo = vec2(x, y);\nvec2 p1 = vec2(p1r, p1i), p2 = vec2(p2r, p2i);`;
+  return { code, decls };
+}
+function gNodes(n, acc) { acc.push(n); if (n.a) gNodes(n.a, acc); if (n.b) gNodes(n.b, acc); return acc; }
+function gMutate(root, rate) {
+  root = gClone(root);
+  (function rec(node, d) {
+    if (Math.random() < rate) {
+      if (Math.random() < 0.28 && d < 3) { Object.keys(node).forEach(k => delete node[k]); Object.assign(node, randGenome(2)); return; }
+      if (node.t === 'const') { node.re = +(node.re + (Math.random()*0.8-0.4)).toFixed(2); node.im = +(node.im + (Math.random()*0.8-0.4)).toFixed(2); }
+      else if (node.t === 'term') node.v = G_TERMS[gRnd(G_TERMS.length)];
+      else if (node.t === 'un') node.op = G_UNARY[gRnd(G_UNARY.length)];
+      else if (node.t === 'bin') node.op = G_BIN[gRnd(G_BIN.length)];
+    }
+    if (node.a) rec(node.a, d+1);
+    if (node.b) rec(node.b, d+1);
+  })(root, 0);
+  return root;
+}
+function gCross(A, B) {
+  A = gClone(A);
+  const la = gNodes(A, []), lb = gNodes(B, []);
+  const donor = gClone(lb[gRnd(lb.length)]);
+  const target = la.length > 1 ? la[1 + gRnd(la.length - 1)] : la[0];   // 尽量不整体替换根
+  Object.keys(target).forEach(k => delete target[k]);
+  Object.assign(target, donor);
+  if (gCount(A) > 42) return randGenome(4);              // 防止无限膨胀
+  return A;
+}
+
+// 离屏缩略图渲染器（单个 GL 上下文，逐个基因组编译并绘制，再 blit 到网格 2D 画布）
+const genoTG = (() => {
+  const cv2 = document.createElement('canvas'); cv2.width = 220; cv2.height = 165;
+  const g = cv2.getContext('webgl', { preserveDrawingBuffer: true });
+  let pal = null;
+  const buf = g.createBuffer();
+  g.bindBuffer(g.ARRAY_BUFFER, buf);
+  g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), g.STATIC_DRAW);
+  function compile(decls, code) {
+    const mk = (t, s) => { const sh = g.createShader(t); g.shaderSource(sh, s); g.compileShader(sh); if (!g.getShaderParameter(sh, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(sh)); return sh; };
+    const p = g.createProgram();
+    g.attachShader(p, mk(g.VERTEX_SHADER, VS));
+    g.attachShader(p, mk(g.FRAGMENT_SHADER, fragSrc(decls, code, '')));
+    g.linkProgram(p);
+    if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p));
+    return p;
+  }
+  function uploadPal() {
+    const data = nodesToData(S.palNodes);
+    if (!pal) pal = g.createTexture();
+    g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, pal);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 360, 1, 0, g.RGBA, g.UNSIGNED_BYTE, data);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+  }
+  function draw(p) {
+    g.useProgram(p);
+    const loc = g.getAttribLocation(p, 'a');
+    g.enableVertexAttribArray(loc);
+    g.bindBuffer(g.ARRAY_BUFFER, buf);
+    g.vertexAttribPointer(loc, 2, g.FLOAT, false, 0, 0);
+    const u = n => g.getUniformLocation(p, n);
+    g.uniform2f(u('u_res'), cv2.width, cv2.height);
+    g.uniform2f(u('u_center'), S.center[0], S.center[1]);
+    g.uniform1f(u('u_scale'), S.scale);
+    g.uniform1f(u('u_rot'), S.rot);
+    g.uniform1f(u('u_density'), S.density);
+    g.uniform1f(u('u_offset'), S.offset);
+    g.uniform1i(u('u_mapmode'), S.mapmode);
+    g.uniform1f(u('u_bailout'), S.bailout);
+    g.uniform1f(u('u_maxIter'), Math.min(S.maxIter, 300));   // 缩略图限迭代提速
+    g.uniform2f(u('u_cval'), S.cval[0], S.cval[1]);
+    g.uniform1i(u('u_julia'), S.julia ? 1 : 0);
+    g.uniform1i(u('u_inverted'), S.inverted ? 1 : 0);
+    g.uniform1f(u('u_ctol'), S.ctol || 1e-13);
+    g.uniform3f(u('u_inside'), S.inside[0], S.inside[1], S.inside[2]);
+    g.uniform1i(u('u_pal'), 0);
+    for (const k in S.params) g.uniform1f(u(k), S.params[k]);
+    g.viewport(0, 0, cv2.width, cv2.height);
+    g.drawArrays(g.TRIANGLES, 0, 3);
+  }
+  function drawGenome(genome) {                 // 编译+绘制到离屏画布，失败返回 false
+    const { code, decls } = genomeToFormula(genome);
+    let p;
+    try { p = compile(decls, code); } catch (e) { return false; }
+    uploadPal(); draw(p); g.deleteProgram(p);
+    return true;
+  }
+  const px = new Uint8Array(cv2.width * cv2.height * 4);
+  function scoreLast() {                          // 读回像素评"有趣度"：非黑占比适中 + 颜色多样
+    g.readPixels(0, 0, cv2.width, cv2.height, g.RGBA, g.UNSIGNED_BYTE, px);
+    const buckets = new Set(); let nonblack = 0, tot = 0;
+    for (let i = 0; i < px.length; i += 4 * 7) {  // 稀疏采样提速
+      const r = px[i], gg = px[i+1], bb = px[i+2];
+      tot++; if (r + gg + bb > 36) nonblack++;
+      buckets.add((r >> 5) << 10 | (gg >> 5) << 5 | (bb >> 5));
+    }
+    const frac = nonblack / tot, variety = buckets.size;
+    if (frac < 0.05 || frac > 0.994) return variety * 0.1;   // 几乎全黑/全满一色 → 低分
+    return variety + frac * 8;
+  }
+  return {
+    score(genome) { return drawGenome(genome) ? scoreLast() : -1; },
+    render(genome, cell) {
+      const ctx = cell.getContext('2d');
+      if (!drawGenome(genome)) { ctx.fillStyle = '#1a1d22'; ctx.fillRect(0,0,cell.width,cell.height); return false; }
+      ctx.drawImage(cv2, 0, 0, cell.width, cell.height);
+      return true;
+    },
+  };
+})();
+
+// 挑一个"有趣"的随机/繁殖基因组：多试几个取评分最高的，避免全黑
+function genoPick(makeFn, tries) {
+  let best = makeFn(), bestS = genoTG.score(best);
+  for (let t = 1; t < tries; t++) {
+    if (bestS >= 15) break;
+    const g = makeFn(), s = genoTG.score(g);
+    if (s > bestS) { bestS = s; best = g; }
+  }
+  return best;
+}
+
+let genoPop = [];          // 当前种群（基因组数组）
+let genoSel = new Set();    // 选中的亲本下标
+let genoPreview = -1;       // 当前大图预览的下标
+let genoSaved = null;       // 打开时的原公式，取消时恢复
+
+function genoNewPop() {
+  genoPop = Array.from({ length: 9 }, () => genoPick(() => randGenome(3 + gRnd(2)), 7));
+  genoSel.clear(); genoPreview = -1;
+  genoRenderGrid();
+}
+function genoBreed() {
+  const parents = genoSel.size ? [...genoSel].map(i => genoPop[i]) : genoPop.slice();
+  const next = [];
+  if (genoSel.size) parents.forEach(p => next.push(gClone(p)));       // 精英保留亲本
+  while (next.length < 9) {
+    next.push(genoPick(() => {                                        // 每个子代也过滤全黑
+      const a = parents[gRnd(parents.length)], b = parents[gRnd(parents.length)];
+      let child = (parents.length > 1 && Math.random() < 0.7) ? gCross(a, b) : gClone(a);
+      return gMutate(child, 0.35);
+    }, 5));
+  }
+  genoPop = next.slice(0, 9);
+  genoSel.clear(); genoPreview = -1;
+  genoRenderGrid();
+}
+function genoApplyGenome(genome) {                 // 把基因组设为主公式（预览用，遗传会话内不记撤销）
+  const { code, decls } = genomeToFormula(genome);
+  S.builtinCtx = { decls, pre: '' };
+  $('formula').value = code;
+  applyFormula(true);
+}
+function genoSyncSel() {                          // 只更新选中/预览样式，不重渲缩略图
+  [...$('genoGrid').children].forEach((cell, i) => {
+    cell.classList.toggle('sel', genoSel.has(i));
+    cell.classList.toggle('preview', i === genoPreview);
+    let bd = cell.querySelector('.badge');
+    if (genoSel.has(i) && !bd) { bd = document.createElement('span'); bd.className = 'badge'; bd.textContent = '亲本'; cell.appendChild(bd); }
+    else if (!genoSel.has(i) && bd) bd.remove();
+  });
+}
+function genoRenderGrid() {                       // 重建网格并渲染全部缩略图（换代时用）
+  const grid = $('genoGrid');
+  grid.innerHTML = '';
+  genoPop.forEach((genome, i) => {
+    const cell = document.createElement('div');
+    cell.className = 'genoCell';
+    const c = document.createElement('canvas'); c.width = 220; c.height = 165;
+    cell.appendChild(c);
+    grid.appendChild(cell);
+    genoTG.render(genome, c);
+    cell.addEventListener('click', () => {
+      if (genoSel.has(i)) genoSel.delete(i); else genoSel.add(i);
+      genoPreview = i;
+      genoApplyGenome(genome);        // 大图预览
+      genoSyncSel();
+    });
+    cell.addEventListener('dblclick', () => { genoPreview = i; genoApplyGenome(genome); genoClose(true); });
+  });
+  genoSyncSel();
+}
+function genoOpen() {
+  genoSaved = { text: $('formula').value, ctx: S.builtinCtx };
+  undoLock = true;                    // 预览期间不记撤销，最终应用时才落一步
+  $('genoModal').classList.add('open');
+  if (!genoPop.length) genoNewPop(); else genoRenderGrid();
+}
+function genoClose(apply) {
+  $('genoModal').classList.remove('open');
+  undoLock = false;
+  if (apply && genoPreview >= 0) {
+    undoCommit();                     // 整个遗传会话记为一个撤销步
+    $('status').textContent = '🧬 已应用遗传公式（可撤销）';
+  } else {                            // 取消：恢复原公式
+    S.builtinCtx = genoSaved.ctx;
+    $('formula').value = genoSaved.text;
+    applyFormula(true);
+  }
+  genoSaved = null;
+}
+$('genetic').addEventListener('click', genoOpen);
+$('genoRandom').addEventListener('click', genoNewPop);
+$('genoBreed').addEventListener('click', genoBreed);
+$('genoApply').addEventListener('click', () => genoClose(true));
+$('genoClose').addEventListener('click', () => genoClose(false));
+$('genoModal').addEventListener('click', e => { if (e.target === $('genoModal')) genoClose(false); });
+
 window.addEventListener('beforeunload', flushSession);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') flushSession();
