@@ -167,6 +167,8 @@
     cursor: pointer; background: #0c0e12; aspect-ratio: 4 / 3;
   }
   .genoCell canvas { width: 100%; height: 100%; display: block; }
+  .genoCell.loading { background: #14171c; }
+  .genoCell.loading::after { content: '⋯'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #4a5262; font-size: 22px; }
   .genoCell.sel { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(90,160,255,.35); }
   .genoCell .badge { position: absolute; top: 4px; left: 6px; font-size: 10px; color: #cfe3ff; background: rgba(20,30,50,.7); padding: 1px 5px; border-radius: 8px; }
   .genoCell.preview::after { content: '预览中'; position: absolute; bottom: 4px; right: 6px; font-size: 10px; color: #fff; background: rgba(44,74,99,.85); padding: 1px 6px; border-radius: 8px; }
@@ -1872,7 +1874,7 @@ const genoTG = (() => {
     g.uniform1f(u('u_offset'), S.offset);
     g.uniform1i(u('u_mapmode'), S.mapmode);
     g.uniform1f(u('u_bailout'), S.bailout);
-    g.uniform1f(u('u_maxIter'), Math.min(S.maxIter, 300));   // 缩略图限迭代提速
+    g.uniform1f(u('u_maxIter'), Math.min(S.maxIter, 180));   // 缩略图限迭代提速
     g.uniform2f(u('u_cval'), S.cval[0], S.cval[1]);
     g.uniform1i(u('u_julia'), S.julia ? 1 : 0);
     g.uniform1i(u('u_inverted'), S.inverted ? 1 : 0);
@@ -1903,26 +1905,15 @@ const genoTG = (() => {
     return variety + frac * 8;
   }
   return {
-    score(v) { return drawCode(v) ? scoreLast() : -1; },
-    render(v, cell) {
+    render(v, cell) {                              // 绘制并 blit，返回"有趣度"评分（-1=编译失败）
       const ctx = cell.getContext('2d');
-      if (!drawCode(v)) { ctx.fillStyle = '#1a1d22'; ctx.fillRect(0,0,cell.width,cell.height); return false; }
+      if (!drawCode(v)) { ctx.fillStyle = '#2a1a1a'; ctx.fillRect(0,0,cell.width,cell.height); return -1; }
+      const sc = scoreLast();
       ctx.drawImage(cv2, 0, 0, cell.width, cell.height);
-      return true;
+      return sc;
     },
   };
 })();
-
-// 变异出一个"有趣"（非全黑/单色）的变体：多试几次取评分最高
-function genoPickVariant(baseText, ctx, n, tries) {
-  let best = mutateFormula(baseText, n), bestS = genoTG.score({ code: best, decls: ctx.decls, pre: ctx.pre });
-  for (let t = 1; t < tries; t++) {
-    if (bestS >= 15) break;
-    const c = mutateFormula(baseText, n), s = genoTG.score({ code: c, decls: ctx.decls, pre: ctx.pre });
-    if (s > bestS) { bestS = s; best = c; }
-  }
-  return best;
-}
 
 const GENO_LEVELS = [1, 2, 3, 5];   // 改动档位：换几处
 let genoStrength = 2;
@@ -1932,9 +1923,10 @@ let genoVariants = [];       // 9 个变体的公式文本（[0]=基准本身）
 let genoSel = -1;            // 选中/预览的变体下标
 let genoSaved = null;        // 打开时的原公式，取消时恢复
 
+let genoGen = 0;                   // 批次代号，逐帧渲染时用于中止过期批次
 function genoBatch() {
   genoVariants = [genoBaseText];   // 第 0 格 = 当前公式本身（安全参照）
-  while (genoVariants.length < 9) genoVariants.push(genoPickVariant(genoBaseText, genoBaseCtx, genoStrength, 6));
+  while (genoVariants.length < 9) genoVariants.push(mutateFormula(genoBaseText, genoStrength));   // 即时生成，不预渲染
   genoSel = -1;
   genoRenderGrid();
 }
@@ -1954,19 +1946,33 @@ function genoSyncSel() {
   });
 }
 function genoRenderGrid() {
+  const gen = ++genoGen;                 // 作废上一批未完成的逐帧渲染
   const grid = $('genoGrid');
   grid.innerHTML = '';
-  genoVariants.forEach((code, i) => {
+  const cells = genoVariants.map((code, i) => {
     const cell = document.createElement('div');
-    cell.className = 'genoCell';
+    cell.className = 'genoCell loading';
     const c = document.createElement('canvas'); c.width = 220; c.height = 165;
     cell.appendChild(c);
     grid.appendChild(cell);
-    genoTG.render({ code, decls: genoBaseCtx.decls, pre: genoBaseCtx.pre }, c);
-    cell.addEventListener('click', () => { genoSel = i; genoApplyVariant(code); genoSyncSel(); });
-    cell.addEventListener('dblclick', () => { genoSel = i; genoApplyVariant(code); genoClose(true); });
+    cell.addEventListener('click', () => { genoSel = i; genoApplyVariant(genoVariants[i]); genoSyncSel(); });
+    cell.addEventListener('dblclick', () => { genoSel = i; genoApplyVariant(genoVariants[i]); genoClose(true); });
+    return cell;
   });
   genoSyncSel();
+  let i = 0;
+  (function step() {                     // 逐帧渲染一格，避免同步编译大量着色器把界面卡死
+    if (gen !== genoGen || i >= cells.length) return;
+    const cell = cells[i], canvas = cell.querySelector('canvas');
+    let sc = genoTG.render({ code: genoVariants[i], decls: genoBaseCtx.decls, pre: genoBaseCtx.pre }, canvas);
+    if (i > 0 && sc >= 0 && sc < 6) {    // 太黑/单色→只重试一次，保证流畅
+      genoVariants[i] = mutateFormula(genoBaseText, genoStrength);
+      genoTG.render({ code: genoVariants[i], decls: genoBaseCtx.decls, pre: genoBaseCtx.pre }, canvas);
+    }
+    cell.classList.remove('loading');
+    i++;
+    requestAnimationFrame(step);
+  })();
 }
 function genoRerollFromSel() {                    // 「换一批」：若选中了某变体，就以它为新基准继续演化
   if (genoSel >= 0) genoBaseText = genoVariants[genoSel];
