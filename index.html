@@ -1796,13 +1796,14 @@ const gRnd = n => Math.floor(Math.random() * n);
 const gShuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = gRnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 // 同组内可互换的函数（标量给 FRS 公式用，复数 c* 给内置/遗传公式用）
 // 组尽量大，换得更彻底、更明显
+// 同一元数内自由互换（跨三角/指数/开方，变化更大）；一元不能换二元否则编译失败
 const FN_SWAPS = [
-  ['sin','cos','tan','atan'],                              // 标量三角（GLSL ES 1.0 内建；无 sinh/cosh/tanh）
-  ['exp','log','sqrt','abs'],                              // 标量其他一元
-  ['csin','ccos','ctan','csinh','ccosh','ctanh','ccosxx'], // 复数三角+双曲（CLIB 自定义，均有效）
-  ['csqr','ctriple','cfour','crecip'],                     // 复数：幂/倒数
-  ['cmul','cdiv'],                                         // 复数：乘除
-  ['cexp','cln','csqrt','ccotan'],                         // 复数：指数/对数/开方等
+  // 标量一元 float→float（GLSL ES 1.0 内建，无 sinh/cosh/tanh）
+  ['sin','cos','tan','atan','exp','log','sqrt','abs'],
+  // 复数一元 vec2→vec2（CLIB 自定义）
+  ['csin','ccos','ctan','csinh','ccosh','ctanh','ccosxx','cexp','cln','csqrt','crecip','csqr','ctriple','cfour','ccotan'],
+  // 复数二元 vec2,vec2→vec2
+  ['cmul','cdiv'],
 ];
 const OP_SWAP = { '+':'-', '-':'+', '*':'/', '/':'*' };
 const fnGroupOf = tk => FN_SWAPS.find(g => g.includes(tk));
