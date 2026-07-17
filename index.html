@@ -520,9 +520,10 @@
         <button data-cols="3">小</button><button data-cols="2">中</button><button data-cols="1">大</button>
       </span>
       <span id="genoNav" class="segsel">
-        <button id="genoPrev" title="上一批" disabled>‹</button>
-        <button id="genoNext" title="下一批（选中某格则以它为基准继续演化）">›</button>
+        <button id="genoPrev" title="回退（上一批）" disabled>‹</button>
+        <button id="genoFwd" title="前进（下一批）" disabled>›</button>
       </span>
+      <button id="genoReroll" title="生成新一批（选中某格则以它为基准继续演化）">🎲 换一批</button>
       <button id="genoEvolve" class="aiBtn" title="用 CLIP 新颖度自动演化，找独特风格" style="display:none">🤖 自动进化</button>
       <button id="genoCritique" class="aiBtn" title="让本地视觉模型点评这 9 个、挑最独特的" style="display:none">🧠 AI 评审</button>
       <button id="genoApply" title="把当前预览的公式应用到主视图">✓ 用这个</button>
@@ -2067,8 +2068,9 @@ let genoGen = 0;                   // 批次代号，逐帧渲染时用于中止
 let genoHistory = [];              // 批次历史（上一批/下一批），每项 = {baseText, variants}
 let genoHistIdx = -1;
 function updateGenoNav() {
-  const p = $('genoPrev');
-  if (p) p.disabled = genoHistIdx <= 0;   // 下一批永远可用（到末尾则生成新批）
+  const p = $('genoPrev'), f = $('genoFwd');
+  if (p) p.disabled = genoHistIdx <= 0;                        // 回退：到头禁用
+  if (f) f.disabled = genoHistIdx >= genoHistory.length - 1;   // 前进：到末尾禁用
 }
 function genoBatch() {             // 生成新一批（并记入历史）
   genoVariants = [genoBaseText];   // 第 0 格 = 当前公式本身（安全参照）
@@ -2091,10 +2093,10 @@ function genoGoto(idx) {           // 跳到历史某一批
   updateGenoNav();
   genoRenderGrid();
 }
-function genoPrev() { if (genoHistIdx > 0) genoGoto(genoHistIdx - 1); }
-function genoNext() {              // 有后续历史则前进，否则以选中项为基准生成新批
-  if (genoHistIdx < genoHistory.length - 1) { genoGoto(genoHistIdx + 1); return; }
-  if (genoSel >= 0) genoBaseText = genoVariants[genoSel];   // 选中某个 → 以它为基准继续演化
+function genoPrev() { if (genoHistIdx > 0) genoGoto(genoHistIdx - 1); }        // 回退
+function genoForward() { if (genoHistIdx < genoHistory.length - 1) genoGoto(genoHistIdx + 1); }   // 前进
+function genoReroll() {            // 「换一批」：生成新一批（选中某格则以它为基准继续演化）
+  if (genoSel >= 0) genoBaseText = genoVariants[genoSel];
   genoBatch();
 }
 function genoApplyVariant(code) {                 // 预览：换公式文本，上下文用基准的（保持可编译）
@@ -2292,7 +2294,8 @@ $('genetic').addEventListener('click', genoOpen);
 $('genoStrength').addEventListener('click', e => { const b = e.target.closest('button'); if (b) genoSetStrength(+b.dataset.n); });
 $('genoZoom').addEventListener('click', e => { const b = e.target.closest('button'); if (b) genoSetZoom(+b.dataset.cols); });
 $('genoPrev').addEventListener('click', genoPrev);
-$('genoNext').addEventListener('click', genoNext);
+$('genoFwd').addEventListener('click', genoForward);
+$('genoReroll').addEventListener('click', genoReroll);
 $('genoEvolve').addEventListener('click', autoEvolve);
 $('genoCritique').addEventListener('click', critiqueGrid);
 $('genoApply').addEventListener('click', () => genoClose(true));
