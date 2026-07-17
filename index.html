@@ -171,6 +171,14 @@
   .genoCell.loading::after { content: '⋯'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #4a5262; font-size: 22px; }
   .genoCell.sel { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(90,160,255,.35); }
   .genoCell .badge { position: absolute; top: 4px; left: 6px; font-size: 10px; color: #cfe3ff; background: rgba(20,30,50,.7); padding: 1px 5px; border-radius: 8px; }
+  .genoCell .score { position: absolute; top: 4px; right: 6px; font: 10px/1.5 ui-monospace, monospace; color: #dfe8f5; background: rgba(12,16,24,.78); padding: 2px 6px; border-radius: 8px; text-align: right; }
+  .genoCell .score .nv { color: #7ec7ff; }
+  .genoCell .score .ae { color: #c9a6ff; }
+  .genoCell.topnov { border-color: #7ec7ff; box-shadow: 0 0 0 2px rgba(126,199,255,.4); }
+  .genoCell .aipick { position: absolute; bottom: 4px; left: 6px; font-size: 10px; color: #0c0e12; background: #a98bff; padding: 1px 6px; border-radius: 8px; font-weight: 600; }
+  #genoHead .aiBtn { background: #223a2c; border-color: #3a6848; }
+  #genoHead .aiBtn:hover { border-color: #6ee7a0; }
+  #genoAiMsg { color: #a98bff; font-size: 11px; }
   .genoCell.preview::after { content: '预览中'; position: absolute; bottom: 4px; right: 6px; font-size: 10px; color: #fff; background: rgba(44,74,99,.85); padding: 1px 6px; border-radius: 8px; }
   #toolbar + .sec { border-top: none; margin-top: 4px; padding-top: 0; }   /* 紧贴工具栏的首个分区不重复描边 */
   #tbTip {
@@ -508,6 +516,8 @@
         <button data-n="1">1 处</button><button data-n="2">2 处</button><button data-n="3">3 处</button><button data-n="5">大改</button>
       </span>
       <button id="genoReroll" title="按当前改动档换一批（若选中某个，则以它为基准继续）">🎲 换一批</button>
+      <button id="genoEvolve" class="aiBtn" title="用 CLIP 新颖度自动演化，找独特风格" style="display:none">🤖 自动进化</button>
+      <button id="genoCritique" class="aiBtn" title="让本地视觉模型点评这 9 个、挑最独特的" style="display:none">🧠 AI 评审</button>
       <button id="genoApply" title="把当前预览的公式应用到主视图">✓ 用这个</button>
       <button id="genoClose" title="关闭（不应用）">✕ 关闭</button>
     </div>
@@ -2000,6 +2010,10 @@ let genoBaseCtx = { decls: '', pre: '' };   // 基准公式的 fn/decls 上下�
 let genoVariants = [];       // 9 个变体的公式文本（[0]=基准本身）
 let genoSel = -1;            // 选中/预览的变体下标
 let genoSaved = null;        // 打开时的原公式，取消时恢复
+let genoScores = [];         // 每格的 {aesthetic, novelty}（CLIP 评分，可空）
+let genoFillDone = Promise.resolve();   // 当前批次缩略图渲染完成的 promise
+let aiOn = false;            // 本地评审服务是否可用
+let genoBusy = false;        // 自动进化/评审进行中，防重入
 
 let genoGen = 0;                   // 批次代号，逐帧渲染时用于中止过期批次
 function genoBatch() {
@@ -2013,6 +2027,100 @@ function genoApplyVariant(code) {                 // 预览：换公式文本，
   $('formula').value = code;
   applyFormula(true);
 }
+// ---- AI 评审（本地 serve.py）----
+const AI = '';   // 同源，直接用相对路径
+function cellCanvas(i) { const c = $('genoGrid').children[i]; return c && c.querySelector('canvas'); }
+function cellDataURL(i) { const cv = cellCanvas(i); return cv ? cv.toDataURL('image/png') : null; }
+async function aiPing() {
+  try { const r = await fetch('/health', { signal: AbortSignal.timeout(800) }); aiOn = r.ok; }
+  catch (e) { aiOn = false; }
+  document.querySelectorAll('.aiBtn').forEach(b => b.style.display = aiOn ? '' : 'none');
+  return aiOn;
+}
+async function scoreGrid(gen) {                   // 给当前 9 格打分并显示徽章 + 高亮最独特
+  if (!aiOn) return;
+  const imgs = genoVariants.map((_, i) => cellDataURL(i));
+  try {
+    const r = await fetch('/score', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ images: imgs, base: imgs[0] }) });
+    const sc = await r.json();
+    if (gen !== undefined && gen !== genoGen) return;   // 已换代，丢弃
+    genoScores = sc;
+    paintScores();
+  } catch (e) { /* 服务临时不可用则静默 */ }
+}
+function paintScores() {
+  if (!genoScores.length) return;
+  const novs = genoScores.map(s => s.novelty), aes = genoScores.map(s => s.aesthetic);
+  const nmin = Math.min(...novs), nmax = Math.max(...novs), amin = Math.min(...aes), amax = Math.max(...aes);
+  const norm = (v, lo, hi) => hi > lo ? (v - lo) / (hi - lo) : 0.5;
+  let bestNov = 1, bestVal = -1;
+  genoScores.forEach((s, i) => { if (i > 0 && s.novelty > bestVal) { bestVal = s.novelty; bestNov = i; } });
+  [...$('genoGrid').children].forEach((cell, i) => {
+    const s = genoScores[i]; if (!s) return;
+    let el = cell.querySelector('.score');
+    if (!el) { el = document.createElement('span'); el.className = 'score'; cell.appendChild(el); }
+    el.innerHTML = `<span class="nv">新 ${Math.round(norm(s.novelty, nmin, nmax) * 99)}</span> · <span class="ae">美 ${Math.round(norm(s.aesthetic, amin, amax) * 99)}</span>`;
+    cell.classList.toggle('topnov', i === bestNov);
+  });
+}
+function genoBestByAI() {                          // 综合分（0.6 新颖 + 0.4 审美，批内归一），排除第 0 格「当前」
+  if (!genoScores.length) return -1;
+  const novs = genoScores.map(s => s.novelty), aes = genoScores.map(s => s.aesthetic);
+  const nmin = Math.min(...novs), nmax = Math.max(...novs), amin = Math.min(...aes), amax = Math.max(...aes);
+  const norm = (v, lo, hi) => hi > lo ? (v - lo) / (hi - lo) : 0.5;
+  let best = -1, bv = -1;
+  genoScores.forEach((s, i) => { if (i === 0) return; const v = 0.6 * norm(s.novelty, nmin, nmax) + 0.4 * norm(s.aesthetic, amin, amax); if (v > bv) { bv = v; best = i; } });
+  return best;
+}
+async function rememberApplied(i) {               // 应用某变体后记进档案，推动后续远离
+  if (!aiOn) return;
+  const u = cellDataURL(i); if (!u) return;
+  try { await fetch('/remember', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ images: [u] }) }); } catch (e) {}
+}
+async function autoEvolve() {                      // 用 CLIP 新颖度自动演化多代，找独特风格
+  if (!aiOn || genoBusy) return;
+  genoBusy = true;
+  const btn = $('genoEvolve'); const txt = btn.textContent; btn.textContent = '进化中…';
+  try {
+    for (let round = 0; round < 6; round++) {
+      await genoFillDone;                          // 等缩略图渲染完
+      await scoreGrid(genoGen);                    // 打分
+      const best = genoBestByAI();
+      if (best < 0) break;
+      genoSel = best; genoApplyVariant(genoVariants[best]); genoSyncSel();
+      await rememberApplied(best);                 // 记住这一代，novelty 继续往外推
+      $('genoTip').textContent = `自动进化第 ${round + 1}/6 代 · 选了第 ${best + 1} 格继续演化`;
+      genoBaseText = genoVariants[best];           // 以最优为新基准
+      genoBatch();
+    }
+    await genoFillDone; await scoreGrid(genoGen);
+    $('genoTip').textContent = '自动进化完成 · 蓝框=最独特，点它或双击应用';
+  } finally { btn.textContent = txt; genoBusy = false; }
+}
+async function critiqueGrid() {                    // 让本地视觉模型点评当前 9 个
+  if (!aiOn || genoBusy) return;
+  genoBusy = true;
+  const btn = $('genoCritique'); const txt = btn.textContent; btn.textContent = 'AI 看图中…';
+  try {
+    await genoFillDone;
+    const imgs = genoVariants.map((_, i) => cellDataURL(i));
+    const r = await fetch('/critique', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ images: imgs }) });
+    const d = await r.json();
+    const p = d.parsed;
+    // 清掉旧的 AI 标记
+    document.querySelectorAll('.genoCell .aipick').forEach(e => e.remove());
+    if (p && p.best >= 1 && p.best <= 9) {
+      const cell = $('genoGrid').children[p.best - 1];
+      if (cell) { const tag = document.createElement('span'); tag.className = 'aipick'; tag.textContent = '★ AI 首选'; cell.appendChild(tag); }
+      genoSel = p.best - 1; genoApplyVariant(genoVariants[genoSel]); genoSyncSel();
+      $('genoTip').textContent = `AI 首选第 ${p.best} 格：${p.style || ''}`;
+    } else {
+      $('genoTip').textContent = 'AI：' + (d.raw || d.error || '（无法解析）').slice(0, 80);
+    }
+  } catch (e) { $('genoTip').textContent = 'AI 评审失败：' + e.message; }
+  finally { btn.textContent = txt; genoBusy = false; }
+}
 function genoSyncSel() {
   [...$('genoGrid').children].forEach((cell, i) => {
     cell.classList.toggle('sel', i === genoSel);
@@ -2025,6 +2133,7 @@ function genoSyncSel() {
 }
 function genoRenderGrid() {
   const gen = ++genoGen;                 // 作废上一批未完成的逐帧渲染
+  genoScores = [];                       // 换代 → 旧评分作废
   const grid = $('genoGrid');
   grid.innerHTML = '';
   const cells = genoVariants.map((code, i) => {
@@ -2038,19 +2147,22 @@ function genoRenderGrid() {
     return cell;
   });
   genoSyncSel();
-  let i = 0;
-  (function step() {                     // 逐帧渲染一格，避免同步编译大量着色器把界面卡死
-    if (gen !== genoGen || i >= cells.length) return;
-    const cell = cells[i], canvas = cell.querySelector('canvas');
-    let sc = genoTG.render({ code: genoVariants[i], decls: genoBaseCtx.decls, pre: genoBaseCtx.pre }, canvas);
-    if (i > 0 && sc >= 0 && sc < 6) {    // 太黑/单色→只重试一次，保证流畅
-      genoVariants[i] = mutateFormula(genoBaseText, genoStrength);
-      genoTG.render({ code: genoVariants[i], decls: genoBaseCtx.decls, pre: genoBaseCtx.pre }, canvas);
-    }
-    cell.classList.remove('loading');
-    i++;
-    requestAnimationFrame(step);
-  })();
+  genoFillDone = new Promise(resolve => {
+    let i = 0;
+    (function step() {                   // 逐帧渲染一格，避免同步编译大量着色器把界面卡死
+      if (gen !== genoGen) return;       // 已被新一批取代
+      if (i >= cells.length) { if (aiOn) scoreGrid(gen); resolve(); return; }
+      const cell = cells[i], canvas = cell.querySelector('canvas');
+      let sc = genoTG.render({ code: genoVariants[i], decls: genoBaseCtx.decls, pre: genoBaseCtx.pre }, canvas);
+      if (i > 0 && sc >= 0 && sc < 6) {  // 太黑/单色→只重试一次，保证流畅
+        genoVariants[i] = mutateFormula(genoBaseText, genoStrength);
+        genoTG.render({ code: genoVariants[i], decls: genoBaseCtx.decls, pre: genoBaseCtx.pre }, canvas);
+      }
+      cell.classList.remove('loading');
+      i++;
+      requestAnimationFrame(step);
+    })();
+  });
 }
 function genoRerollFromSel() {                    // 「换一批」：若选中了某变体，就以它为新基准继续演化
   if (genoSel >= 0) genoBaseText = genoVariants[genoSel];
@@ -2067,13 +2179,16 @@ function genoOpen() {
   genoBaseCtx = { decls: (S.builtinCtx && S.builtinCtx.decls) || '', pre: (S.builtinCtx && S.builtinCtx.pre) || '' };
   undoLock = true;                    // 预览期间不记撤销，最终应用时才落一步
   document.querySelectorAll('#genoStrength button').forEach(b => b.classList.toggle('on', +b.dataset.n === genoStrength));
+  $('genoTip').textContent = '在当前公式上换几处（乘除/函数/常数）· 点缩略图=大图预览 · 双击=应用';
   $('genoModal').classList.add('open');
+  aiPing();                           // 探测本地评审服务，决定是否显示 AI 按钮
   genoBatch();
 }
 function genoClose(apply) {
   $('genoModal').classList.remove('open');
   undoLock = false;
   if (apply && genoSel >= 0) {
+    if (genoSel !== 0) rememberApplied(genoSel);   // 应用非「当前」的变体 → 记进新颖度档案
     undoCommit();                     // 整个创造会话记为一个撤销步
     $('status').textContent = '🧬 已应用新公式（可撤销）';
   } else {                            // 取消：恢复原公式
@@ -2086,6 +2201,8 @@ function genoClose(apply) {
 $('genetic').addEventListener('click', genoOpen);
 $('genoStrength').addEventListener('click', e => { const b = e.target.closest('button'); if (b) genoSetStrength(+b.dataset.n); });
 $('genoReroll').addEventListener('click', genoRerollFromSel);
+$('genoEvolve').addEventListener('click', autoEvolve);
+$('genoCritique').addEventListener('click', critiqueGrid);
 $('genoApply').addEventListener('click', () => genoClose(true));
 $('genoClose').addEventListener('click', () => genoClose(false));
 $('genoModal').addEventListener('click', e => { if (e.target === $('genoModal')) genoClose(false); });
