@@ -519,7 +519,10 @@
       <span id="genoZoom" class="segsel">
         <button data-cols="3">小</button><button data-cols="2">中</button><button data-cols="1">大</button>
       </span>
-      <button id="genoReroll" title="按当前改动档换一批（若选中某个，则以它为基准继续）">🎲 换一批</button>
+      <span id="genoNav" class="segsel">
+        <button id="genoPrev" title="上一批" disabled>‹</button>
+        <button id="genoNext" title="下一批（选中某格则以它为基准继续演化）">›</button>
+      </span>
       <button id="genoEvolve" class="aiBtn" title="用 CLIP 新颖度自动演化，找独特风格" style="display:none">🤖 自动进化</button>
       <button id="genoCritique" class="aiBtn" title="让本地视觉模型点评这 9 个、挑最独特的" style="display:none">🧠 AI 评审</button>
       <button id="genoApply" title="把当前预览的公式应用到主视图">✓ 用这个</button>
@@ -2061,11 +2064,38 @@ let aiOn = false;            // 本地评审服务是否可用
 let genoBusy = false;        // 自动进化/评审进行中，防重入
 
 let genoGen = 0;                   // 批次代号，逐帧渲染时用于中止过期批次
-function genoBatch() {
+let genoHistory = [];              // 批次历史（上一批/下一批），每项 = {baseText, variants}
+let genoHistIdx = -1;
+function updateGenoNav() {
+  const p = $('genoPrev');
+  if (p) p.disabled = genoHistIdx <= 0;   // 下一批永远可用（到末尾则生成新批）
+}
+function genoBatch() {             // 生成新一批（并记入历史）
   genoVariants = [genoBaseText];   // 第 0 格 = 当前公式本身（安全参照）
   while (genoVariants.length < 9) genoVariants.push(mutateFormula(genoBaseText, genoStrength));   // 即时生成，不预渲染
   genoSel = -1;
+  genoHistory = genoHistory.slice(0, genoHistIdx + 1);   // 从中间往前翻后再生成 → 截断后面的分支
+  genoHistory.push({ baseText: genoBaseText, variants: genoVariants.slice() });
+  if (genoHistory.length > 60) genoHistory.shift();
+  genoHistIdx = genoHistory.length - 1;
+  updateGenoNav();
   genoRenderGrid();
+}
+function genoGoto(idx) {           // 跳到历史某一批
+  if (idx < 0 || idx >= genoHistory.length) return;
+  genoHistIdx = idx;
+  const h = genoHistory[idx];
+  genoBaseText = h.baseText;
+  genoVariants = h.variants.slice();
+  genoSel = -1;
+  updateGenoNav();
+  genoRenderGrid();
+}
+function genoPrev() { if (genoHistIdx > 0) genoGoto(genoHistIdx - 1); }
+function genoNext() {              // 有后续历史则前进，否则以选中项为基准生成新批
+  if (genoHistIdx < genoHistory.length - 1) { genoGoto(genoHistIdx + 1); return; }
+  if (genoSel >= 0) genoBaseText = genoVariants[genoSel];   // 选中某个 → 以它为基准继续演化
+  genoBatch();
 }
 function genoApplyVariant(code) {                 // 预览：换公式文本，上下文用基准的（保持可编译）
   S.builtinCtx = genoBaseCtx.decls || genoBaseCtx.pre ? { decls: genoBaseCtx.decls, pre: genoBaseCtx.pre } : null;
@@ -2192,10 +2222,12 @@ function genoRenderGrid() {
     return cell;
   });
   // 按单元格实际显示尺寸 × 设备像素比定渲染分辨率（物理像素级，超采样更清晰）
+  // 高宽比跟随当前作品画幅（S.aspect=高/宽），缩略图自适应长宽比，始终 9 个
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const cw = cells[0].getBoundingClientRect().width || 320;
   const rw = Math.max(240, Math.min(Math.round(cw * dpr), 1100));
-  const rh = Math.round(rw * 3 / 4);
+  const aspect = Math.max(0.3, Math.min(S.aspect || 0.75, 3));   // 高/宽，限个合理范围
+  const rh = Math.round(rw * aspect);
   genoTG.setSize(rw, rh);
   cells.forEach(c => { const cv = c.querySelector('canvas'); cv.width = rw; cv.height = rh; });
   genoSyncSel();
@@ -2216,10 +2248,6 @@ function genoRenderGrid() {
     })();
   });
 }
-function genoRerollFromSel() {                    // 「换一批」：若选中了某变体，就以它为新基准继续演化
-  if (genoSel >= 0) genoBaseText = genoVariants[genoSel];
-  genoBatch();
-}
 function genoSetStrength(v) {
   genoStrength = v;
   document.querySelectorAll('#genoStrength button').forEach(b => b.classList.toggle('on', +b.dataset.n === v));
@@ -2237,6 +2265,7 @@ function genoOpen() {
   genoBaseText = genoSaved.text;
   genoBaseCtx = { decls: (S.builtinCtx && S.builtinCtx.decls) || '', pre: (S.builtinCtx && S.builtinCtx.pre) || '' };
   undoLock = true;                    // 预览期间不记撤销，最终应用时才落一步
+  genoHistory = []; genoHistIdx = -1;   // 每次打开是全新一段历史
   document.querySelectorAll('#genoStrength button').forEach(b => b.classList.toggle('on', +b.dataset.n === genoStrength));
   document.querySelectorAll('#genoZoom button').forEach(b => b.classList.toggle('on', +b.dataset.cols === genoCols));
   $('genoGrid').style.gridTemplateColumns = `repeat(${genoCols}, 1fr)`;
@@ -2262,7 +2291,8 @@ function genoClose(apply) {
 $('genetic').addEventListener('click', genoOpen);
 $('genoStrength').addEventListener('click', e => { const b = e.target.closest('button'); if (b) genoSetStrength(+b.dataset.n); });
 $('genoZoom').addEventListener('click', e => { const b = e.target.closest('button'); if (b) genoSetZoom(+b.dataset.cols); });
-$('genoReroll').addEventListener('click', genoRerollFromSel);
+$('genoPrev').addEventListener('click', genoPrev);
+$('genoNext').addEventListener('click', genoNext);
 $('genoEvolve').addEventListener('click', autoEvolve);
 $('genoCritique').addEventListener('click', critiqueGrid);
 $('genoApply').addEventListener('click', () => genoClose(true));
