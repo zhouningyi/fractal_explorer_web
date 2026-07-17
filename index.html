@@ -161,12 +161,12 @@
   .segsel button.on { border-color: var(--accent); color: var(--accent); }
   #genoApply { background: #2c4a63; border-color: #3a6488; }
   #genoBreed { background: #3a2c5a; border-color: #5a4488; }
-  #genoGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 16px; overflow-y: auto; }
+  #genoGrid { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: max-content; align-content: start; gap: 10px; padding: 16px; overflow-y: auto; }
   .genoCell {
     position: relative; border: 2px solid transparent; border-radius: 6px; overflow: hidden;
-    cursor: pointer; background: #0c0e12; aspect-ratio: 4 / 3;
+    cursor: pointer; background: #0c0e12;
   }
-  .genoCell canvas { width: 100%; height: 100%; display: block; }
+  .genoCell canvas { width: 100%; height: auto; display: block; }   /* canvas 固有 4:3 撑开单元格，缩放到「大」时也是正常大图 */
   .genoCell.loading { background: #14171c; }
   .genoCell.loading::after { content: '⋯'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #4a5262; font-size: 22px; }
   .genoCell.sel { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(90,160,255,.35); }
@@ -514,6 +514,10 @@
       <span class="genoLbl">改动</span>
       <span id="genoStrength" class="segsel">
         <button data-n="1">1 处</button><button data-n="2">2 处</button><button data-n="3">3 处</button><button data-n="5">大改</button>
+      </span>
+      <span class="genoLbl">🔍</span>
+      <span id="genoZoom" class="segsel">
+        <button data-cols="3">小</button><button data-cols="2">中</button><button data-cols="1">大</button>
       </span>
       <button id="genoReroll" title="按当前改动档换一批（若选中某个，则以它为基准继续）">🎲 换一批</button>
       <button id="genoEvolve" class="aiBtn" title="用 CLIP 新颖度自动演化，找独特风格" style="display:none">🤖 自动进化</button>
@@ -1922,7 +1926,7 @@ function mutateFormula(text, n) {
 
 // 离屏缩略图渲染器（单个 GL 上下文，编译任意 code/decls/pre 绘制，再 blit 到 2D 画布）
 const genoTG = (() => {
-  const cv2 = document.createElement('canvas'); cv2.width = 220; cv2.height = 165;
+  const cv2 = document.createElement('canvas'); cv2.width = 240; cv2.height = 180;
   const g = cv2.getContext('webgl', { preserveDrawingBuffer: true });
   let pal = null;
   const buf = g.createBuffer();
@@ -1979,7 +1983,7 @@ const genoTG = (() => {
     uploadPal(); draw(p); g.deleteProgram(p);
     return true;
   }
-  const px = new Uint8Array(cv2.width * cv2.height * 4);
+  let px = new Uint8Array(cv2.width * cv2.height * 4);
   function scoreLast() {                          // 读回像素评"有趣度"：非黑占比适中 + 颜色多样
     g.readPixels(0, 0, cv2.width, cv2.height, g.RGBA, g.UNSIGNED_BYTE, px);
     const buckets = new Set(); let nonblack = 0, tot = 0;
@@ -1993,6 +1997,12 @@ const genoTG = (() => {
     return variety + frac * 8;
   }
   return {
+    size: () => [cv2.width, cv2.height],
+    setSize(w, h) {                                // 缩放时改渲染分辨率（放大看清细节）
+      if (cv2.width === w && cv2.height === h) return;
+      cv2.width = w; cv2.height = h;
+      px = new Uint8Array(w * h * 4);
+    },
     render(v, cell) {                              // 绘制并 blit，返回"有趣度"评分（-1=编译失败）
       const ctx = cell.getContext('2d');
       if (!drawCode(v)) { ctx.fillStyle = '#2a1a1a'; ctx.fillRect(0,0,cell.width,cell.height); return -1; }
@@ -2136,10 +2146,11 @@ function genoRenderGrid() {
   genoScores = [];                       // 换代 → 旧评分作废
   const grid = $('genoGrid');
   grid.innerHTML = '';
+  const [tw, th] = genoTG.size();
   const cells = genoVariants.map((code, i) => {
     const cell = document.createElement('div');
     cell.className = 'genoCell loading';
-    const c = document.createElement('canvas'); c.width = 220; c.height = 165;
+    const c = document.createElement('canvas'); c.width = tw; c.height = th;
     cell.appendChild(c);
     grid.appendChild(cell);
     cell.addEventListener('click', () => { genoSel = i; genoApplyVariant(genoVariants[i]); genoSyncSel(); });
@@ -2173,12 +2184,24 @@ function genoSetStrength(v) {
   document.querySelectorAll('#genoStrength button').forEach(b => b.classList.toggle('on', +b.dataset.n === v));
   genoBatch();
 }
+let genoCols = 3;
+const GENO_ZOOM = { 3: [240, 180], 2: [360, 270], 1: [520, 390] };   // 列数 → 缩略图渲染分辨率
+function genoSetZoom(cols) {
+  genoCols = cols;
+  document.querySelectorAll('#genoZoom button').forEach(b => b.classList.toggle('on', +b.dataset.cols === cols));
+  $('genoGrid').style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  genoTG.setSize(...GENO_ZOOM[cols]);
+  genoRenderGrid();   // 保持同一批公式，按新分辨率重渲（放大看清）
+}
 function genoOpen() {
   genoSaved = { text: $('formula').value, ctx: S.builtinCtx };
   genoBaseText = genoSaved.text;
   genoBaseCtx = { decls: (S.builtinCtx && S.builtinCtx.decls) || '', pre: (S.builtinCtx && S.builtinCtx.pre) || '' };
   undoLock = true;                    // 预览期间不记撤销，最终应用时才落一步
   document.querySelectorAll('#genoStrength button').forEach(b => b.classList.toggle('on', +b.dataset.n === genoStrength));
+  document.querySelectorAll('#genoZoom button').forEach(b => b.classList.toggle('on', +b.dataset.cols === genoCols));
+  $('genoGrid').style.gridTemplateColumns = `repeat(${genoCols}, 1fr)`;
+  genoTG.setSize(...GENO_ZOOM[genoCols]);
   $('genoTip').textContent = '在当前公式上换几处（乘除/函数/常数）· 点缩略图=大图预览 · 双击=应用';
   $('genoModal').classList.add('open');
   aiPing();                           // 探测本地评审服务，决定是否显示 AI 按钮
@@ -2200,6 +2223,7 @@ function genoClose(apply) {
 }
 $('genetic').addEventListener('click', genoOpen);
 $('genoStrength').addEventListener('click', e => { const b = e.target.closest('button'); if (b) genoSetStrength(+b.dataset.n); });
+$('genoZoom').addEventListener('click', e => { const b = e.target.closest('button'); if (b) genoSetZoom(+b.dataset.cols); });
 $('genoReroll').addEventListener('click', genoRerollFromSel);
 $('genoEvolve').addEventListener('click', autoEvolve);
 $('genoCritique').addEventListener('click', critiqueGrid);
