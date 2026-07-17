@@ -147,7 +147,7 @@
   }
   #genoModal.open { display: flex; }
   #genoBox {
-    width: min(92vw, 1040px); max-height: 90vh; display: flex; flex-direction: column;
+    width: 95vw; height: 95vh; max-height: 95vh; display: flex; flex-direction: column;
     background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
     box-shadow: 0 20px 80px rgba(0,0,0,.6); overflow: hidden;
   }
@@ -1604,14 +1604,21 @@ function customAspect() { const w = +$('aw').value || 1, h = +$('ah').value || 1
 $('aw').addEventListener('input', customAspect);
 $('ah').addEventListener('input', customAspect);
 
-// 扫描当前公式文本，只保留实际用到的参数（没用到的滑块自动去除）
+// 扫描当前公式，只保留真正参与计算的参数（进化/遗传公式尤其要剔除没用到的）
 function usedParams() {
-  const text = $('formula').value.toLowerCase();
-  const all = ['p1r','p1i','p2r','p2i','p3r','p3i','p4r','p4i','cr','ci'];
-  const used = all.filter(k =>
-    new RegExp('\\b' + k + '\\b').test(text) ||
-    new RegExp('\\b' + k.slice(0, 2) + '\\b').test(text));   // 内置公式用 vec2 名（p1/p2/p3/c…）
-  return used.length ? used : all;   // 兜底：解析不到就全显示
+  const text = $('formula').value.toLowerCase()
+    .replace(/^\s*vec2\b[^\n]*$/gm, '');   // 剥掉 vec2 声明样板行（否则 c=vec2(cr,ci) 会误判 cr/ci 被用）
+  const has = re => re.test(text);
+  const groups = [
+    ['p1', ['p1r', 'p1i']], ['p2', ['p2r', 'p2i']], ['p3', ['p3r', 'p3i']], ['p4', ['p4r', 'p4i']],
+    ['c',  ['cr', 'ci']],   // 复数公式用 vec2 名 c / 标量公式用 cr、ci
+  ];
+  const out = [];
+  for (const [name, comps] of groups) {
+    const used = has(new RegExp('\\b' + name + '\\b')) || comps.some(k => has(new RegExp('\\b' + k + '\\b')));
+    if (used) out.push(...comps);
+  }
+  return out.length ? out : ['cr', 'ci'];   // 兜底：至少给 c
 }
 
 function buildParamSliders() {
@@ -1994,7 +2001,7 @@ const genoTG = (() => {
     g.uniform1f(u('u_offset'), S.offset);
     g.uniform1i(u('u_mapmode'), S.mapmode);
     g.uniform1f(u('u_bailout'), S.bailout);
-    g.uniform1f(u('u_maxIter'), Math.min(S.maxIter, 180));   // 缩略图限迭代提速
+    g.uniform1f(u('u_maxIter'), Math.min(S.maxIter, 320));   // 缩略图迭代上限（清晰度/速度平衡）
     g.uniform2f(u('u_cval'), S.cval[0], S.cval[1]);
     g.uniform1i(u('u_julia'), S.julia ? 1 : 0);
     g.uniform1i(u('u_inverted'), S.inverted ? 1 : 0);
@@ -2174,17 +2181,23 @@ function genoRenderGrid() {
   genoScores = [];                       // 换代 → 旧评分作废
   const grid = $('genoGrid');
   grid.innerHTML = '';
-  const [tw, th] = genoTG.size();
   const cells = genoVariants.map((code, i) => {
     const cell = document.createElement('div');
     cell.className = 'genoCell loading';
-    const c = document.createElement('canvas'); c.width = tw; c.height = th;
+    const c = document.createElement('canvas');
     cell.appendChild(c);
     grid.appendChild(cell);
     cell.addEventListener('click', () => { genoSel = i; genoApplyVariant(genoVariants[i]); genoSyncSel(); });
     cell.addEventListener('dblclick', () => { genoSel = i; genoApplyVariant(genoVariants[i]); genoClose(true); });
     return cell;
   });
+  // 按单元格实际显示尺寸 × 设备像素比定渲染分辨率（物理像素级，超采样更清晰）
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = cells[0].getBoundingClientRect().width || 320;
+  const rw = Math.max(240, Math.min(Math.round(cw * dpr), 1100));
+  const rh = Math.round(rw * 3 / 4);
+  genoTG.setSize(rw, rh);
+  cells.forEach(c => { const cv = c.querySelector('canvas'); cv.width = rw; cv.height = rh; });
   genoSyncSel();
   genoFillDone = new Promise(resolve => {
     let i = 0;
@@ -2213,13 +2226,11 @@ function genoSetStrength(v) {
   genoBatch();
 }
 let genoCols = 3;
-const GENO_ZOOM = { 3: [240, 180], 2: [360, 270], 1: [520, 390] };   // 列数 → 缩略图渲染分辨率
 function genoSetZoom(cols) {
   genoCols = cols;
   document.querySelectorAll('#genoZoom button').forEach(b => b.classList.toggle('on', +b.dataset.cols === cols));
   $('genoGrid').style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
-  genoTG.setSize(...GENO_ZOOM[cols]);
-  genoRenderGrid();   // 保持同一批公式，按新分辨率重渲（放大看清）
+  genoRenderGrid();   // 保持同一批公式，按新单元格尺寸重渲（分辨率随之提高，放大看清）
 }
 function genoOpen() {
   genoSaved = { text: $('formula').value, ctx: S.builtinCtx };
@@ -2229,7 +2240,6 @@ function genoOpen() {
   document.querySelectorAll('#genoStrength button').forEach(b => b.classList.toggle('on', +b.dataset.n === genoStrength));
   document.querySelectorAll('#genoZoom button').forEach(b => b.classList.toggle('on', +b.dataset.cols === genoCols));
   $('genoGrid').style.gridTemplateColumns = `repeat(${genoCols}, 1fr)`;
-  genoTG.setSize(...GENO_ZOOM[genoCols]);
   $('genoTip').textContent = '在当前公式上换几处（乘除/函数/常数）· 点缩略图=大图预览 · 双击=应用';
   $('genoModal').classList.add('open');
   aiPing();                           // 探测本地评审服务，决定是否显示 AI 按钮
