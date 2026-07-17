@@ -1808,6 +1808,47 @@ const FN_SWAPS = [
 const OP_SWAP = { '+':'-', '-':'+', '*':'/', '/':'*' };
 const fnGroupOf = tk => FN_SWAPS.find(g => g.includes(tk));
 
+// —— 结构变异（大改时用）：改公式的拓扑，而不只是换名字 ——
+// 在函数调用上做：外包一层 f(X)→g(f(X))、解包 f(X)→X、包裹参数 f(X)→f(g(X))。
+const ALL_FN_NAMES = FN_SWAPS.flat().sort((a, b) => b.length - a.length);   // 长名优先，避免 sin 抢 csin
+function findCalls(text) {                       // 返回每个 name(...) 的跨度（括号配平）
+  const calls = [];
+  const re = new RegExp('\\b(' + ALL_FN_NAMES.join('|') + ')\\s*\\(', 'g');
+  let m;
+  while ((m = re.exec(text))) {
+    const name = m[1], parenStart = m.index + m[0].length - 1;
+    let i = parenStart + 1, depth = 1; const commas = [];
+    while (i < text.length && depth > 0) {
+      const ch = text[i];
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      else if (ch === ',' && depth === 1) commas.push(i);
+      i++;
+    }
+    if (depth !== 0) continue;
+    calls.push({ name, start: m.index, parenStart, end: i, commas,
+      scalar: FN_SWAPS[0].includes(name), binary: FN_SWAPS[2].includes(name) });
+  }
+  return calls;
+}
+function structMutate(text) {
+  const calls = findCalls(text);
+  if (!calls.length) return text;
+  const c = calls[gRnd(calls.length)];
+  const uni = c.scalar ? FN_SWAPS[0] : FN_SWAPS[1];   // 同返回/入参类型的一元函数
+  const g = uni[gRnd(uni.length)];
+  const r = Math.random();
+  if (!c.binary && r < 0.30 && text.length > 220) {   // 解包一元：f(INNER) → (INNER)（公式过长时更倾向解包）
+    return text.slice(0, c.start) + text.slice(c.parenStart, c.end) + text.slice(c.end);
+  }
+  if (r < 0.65 && text.length < 900) {                // 外包：CALL → g(CALL)
+    return text.slice(0, c.start) + g + '(' + text.slice(c.start, c.end) + ')' + text.slice(c.end);
+  }
+  const argStart = c.parenStart + 1;                  // 包裹（第一个）参数：f(ARG) → f(g(ARG))
+  const argEnd = c.binary && c.commas.length ? c.commas[0] : c.end - 1;
+  return text.slice(0, argStart) + g + '(' + text.slice(argStart, argEnd) + ')' + text.slice(argEnd);
+}
+
 // 找出公式里所有「可换的位置」：运算符 / 可互换函数 / 浮点常数
 function mutSites(text) {
   const sites = [];
@@ -1822,7 +1863,10 @@ function mutSites(text) {
   return sites;
 }
 // 在当前公式上随机换 n 处（优先换函数——函数变化最明显）
+// 高档位额外做结构变异（改拓扑）：1处/2处=0，3处=1，大改(5处)=2
 function mutateFormula(text, n) {
+  const structCount = Math.min(2, Math.max(0, Math.floor((n - 1) / 2)));
+  for (let k = 0; k < structCount; k++) text = structMutate(text);
   const sites = mutSites(text);
   if (!sites.length) return text;
   const fns = gShuffle(sites.filter(s => s.kind === 'fn'));
