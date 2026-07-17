@@ -1162,15 +1162,43 @@ function fallbackCopy(text, done) {
   document.body.removeChild(ta);
 }
 
-// ======================= 我的作品（另存为的快照，localStorage） =======================
+// ======================= 我的作品（另存为的快照，存服务端文件 works.json） =======================
+// 有 serve.py 时作品存磁盘文件（端口/浏览器无关，永久保存）；无服务时退回 localStorage。
 const SAVED_KEY = 'fractal.saved.v1';
 let currentWorkFolder = '';   // 当前作品所属文件夹（另存默认归属到这里）
 let currentSavedId = null;    // 当前加载的是哪个快照（「保存」更新它；null=内置作品）
-function loadSaved() {
-  try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch (e) { return []; }
-}
+let worksServer = false;      // 作品文件服务是否可用
+let worksBase = '';           // 服务基地址（同源用 ''，file:// 兜底到默认端口）
+let savedCache = null;        // 作品数组的内存缓存（loadSaved 同步返回它）
+function localSaved() { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch (e) { return []; } }
+function loadSaved() { return savedCache || localSaved(); }
 function writeSaved(arr) {
-  try { localStorage.setItem(SAVED_KEY, JSON.stringify(arr)); } catch (e) {}
+  savedCache = arr;
+  try { localStorage.setItem(SAVED_KEY, JSON.stringify(arr)); } catch (e) {}   // 始终留本地备份
+  if (worksServer) fetch(worksBase + '/works', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(arr) }).catch(() => {});
+}
+async function initStorage() {           // 启动时决定用文件还是 localStorage，并自动迁移
+  for (const base of ['', 'http://localhost:8000']) {   // 先同源；file:// 打开时兜底到默认端口
+    try {
+      const r = await fetch(base + '/works', { signal: AbortSignal.timeout(1200) });
+      if (!r.ok) continue;
+      worksServer = true; worksBase = base;
+      let works = await r.json();
+      if (!Array.isArray(works)) works = [];
+      // 自动迁移：把本来源 localStorage 里、文件里还没有的作品并进文件（按 id 去重）
+      const have = new Set(works.map(w => w && w.id));
+      const fresh = localSaved().filter(w => w && !have.has(w.id));
+      if (fresh.length) {
+        works = works.concat(fresh);
+        await fetch(base + '/works', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(works) }).catch(() => {});
+        console.log(`[works] 已从本地导入 ${fresh.length} 个作品到文件`);
+      }
+      savedCache = works;
+      return;
+    } catch (e) { /* 试下一个基地址 */ }
+  }
+  worksServer = false;                   // 完全无服务：退回 localStorage
+  savedCache = localSaved();
 }
 // 把快照移动到某文件夹（''=未分类，回到"我的作品"顶部分组）
 function moveSaved(id, folder) {
@@ -2473,9 +2501,10 @@ window.addEventListener('drop', e => {
 });
 
 // ======================= 启动 =======================
-buildTree('');
 // 优先恢复上次会话，否则默认载入 133 水墨/133-14
-(() => {
+(async () => {
+  await initStorage();          // 先把作品从文件/localStorage 读进缓存，再建树
+  buildTree('');
   if (restoreSession()) return;
   const g = PRESETS.find(g => g.folder === '133 水墨');
   const f = g && g.files.find(f => /^133-14\.frs$/i.test(f.name));

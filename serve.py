@@ -19,6 +19,24 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OLLAMA = 'http://localhost:11434/api/generate'
 VLM_MODEL = os.environ.get('FE_VLM', 'llava:7b')
+WORKS = os.path.join(ROOT, 'works.json')      # 「我的作品」持久化文件（端口/浏览器无关）
+_works_lock = threading.Lock()
+
+def works_get(body=None):
+    try:
+        with open(WORKS, encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+def works_put(body):
+    arr = body if isinstance(body, list) else body.get('works', [])
+    with _works_lock:
+        tmp = WORKS + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(arr, f, ensure_ascii=False)
+        os.replace(tmp, WORKS)                # 原子写，避免半截文件
+    return {'ok': True, 'count': len(arr)}
 
 # ---------------- CLIP（懒加载，线程安全）----------------
 _clip = {}
@@ -138,7 +156,8 @@ def do_critique(body):
     return {'raw': resp, 'parsed': parsed, 'model': VLM_MODEL}
 
 # ---------------- HTTP ----------------
-ROUTES = {'/score': do_score, '/remember': do_remember, '/reset': do_reset, '/critique': do_critique}
+ROUTES = {'/score': do_score, '/remember': do_remember, '/reset': do_reset, '/critique': do_critique, '/works': works_put}
+API_PATHS = set(ROUTES) | {'/health'}
 
 class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
@@ -156,7 +175,7 @@ class H(SimpleHTTPRequestHandler):
         self.end_headers(); self.wfile.write(b)
 
     def end_headers(self):
-        if self.path == '/health' or self.path in ROUTES:
+        if self.path in API_PATHS:
             self._cors()
         super().end_headers()
 
@@ -166,6 +185,8 @@ class H(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/health':
             return self._json(200, {'ok': True, 'vlm': VLM_MODEL})
+        if self.path == '/works':
+            return self._json(200, works_get())
         return super().do_GET()
 
     def do_POST(self):
