@@ -1532,6 +1532,7 @@ document.getElementById('randpal').addEventListener('click', () => {
     return { x: n.x, r, g, b };
   });
   applyPalette(nodes, null);
+  undoFlush();          // 每次随机渐变立即落一个撤销步
 });
 function hsl2rgb(h, s, l) {
   const f = n => {
@@ -1659,6 +1660,7 @@ document.getElementById('randparam').addEventListener('click', () => {
   }
   buildParamSliders();
   render();
+  undoFlush();          // 每次随机立即落一个撤销步（快速连点也能逐次回退）
 });
 
 $('resetview').addEventListener('click', () => {
@@ -1809,6 +1811,10 @@ function undoSchedule() {          // 防抖：连续拖动/微调合并为一�
   if (undoLock) return;
   clearTimeout(undoT);
   undoT = setTimeout(undoCommit, 450);
+}
+function undoFlush() {             // 立即落一步（离散操作如随机参数/随机渐变用，避免快速连点被防抖合并）
+  clearTimeout(undoT);
+  undoCommit();
 }
 function applyUndoState(str) {
   undoLock = true;
