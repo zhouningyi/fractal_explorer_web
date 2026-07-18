@@ -1609,21 +1609,16 @@ function customAspect() { const w = +$('aw').value || 1, h = +$('ah').value || 1
 $('aw').addEventListener('input', customAspect);
 $('ah').addEventListener('input', customAspect);
 
-// 扫描当前公式，只保留真正参与计算的参数（进化/遗传公式尤其要剔除没用到的）
+// 扫描当前公式，逐个分量判断：某分量(如 p1r)没被用到就不显示它的滑块
 function usedParams() {
   const text = $('formula').value.toLowerCase()
     .replace(/^\s*vec2\b[^\n]*$/gm, '');   // 剥掉 vec2 声明样板行（否则 c=vec2(cr,ci) 会误判 cr/ci 被用）
   const has = re => re.test(text);
-  const groups = [
-    ['p1', ['p1r', 'p1i']], ['p2', ['p2r', 'p2i']], ['p3', ['p3r', 'p3i']], ['p4', ['p4r', 'p4i']],
-    ['c',  ['cr', 'ci']],   // 复数公式用 vec2 名 c / 标量公式用 cr、ci
-  ];
-  const out = [];
-  for (const [name, comps] of groups) {
-    const used = has(new RegExp('\\b' + name + '\\b')) || comps.some(k => has(new RegExp('\\b' + k + '\\b')));
-    if (used) out.push(...comps);
-  }
-  return out.length ? out : ['cr', 'ci'];   // 兜底：至少给 c
+  const all = ['p1r', 'p1i', 'p2r', 'p2i', 'p3r', 'p3i', 'p4r', 'p4i', 'cr', 'ci'];
+  const vecName = k => (k === 'cr' || k === 'ci') ? 'c' : k.slice(0, 2);   // p1r→p1、cr→c（复数公式用 vec2 名代表两分量都用）
+  const used = all.filter(k =>
+    has(new RegExp('\\b' + k + '\\b')) || has(new RegExp('\\b' + vecName(k) + '\\b')));
+  return used.length ? used : ['cr', 'ci'];   // 兜底：至少给 c
 }
 
 function buildParamSliders() {
