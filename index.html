@@ -1001,6 +1001,7 @@ const S = {
 };
 
 function loadFRS(text, name) {
+  hideBig();                // 载入作品即隐藏对照原图，避免它卡在中间盖住分形
   S.lastFRS = { text, name };
   currentSavedId = null;   // 载入内置/外部 FRS 即脱离已保存快照；applySession 会再设回
   if ((name || '').includes('/')) currentWorkFolder = name.split('/')[0];   // 内置作品→推断归属文件夹
@@ -1679,6 +1680,7 @@ function applyFormula(silent) {
   try {
     const ctx = S.builtinCtx || {};
     compile(indent(ctx.decls || ''), indent(text), ctx.pre || '');
+    hideBig();               // 应用公式=要看分形，隐藏可能卡住的对照原图
     $('status').textContent = '✓ 公式已应用';
     buildParamSliders();   // 公式变了，按新公式用到的参数重建滑块
     render();
