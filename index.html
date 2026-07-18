@@ -1889,22 +1889,55 @@ function findCalls(text) {                       // 返回每个 name(...) 的�
   }
   return calls;
 }
+// 把一段子式 unit 和一个操作数用 +−×÷ 组合（引入算术，并优先注入参数 → 公式带可调旋钮）
+function growExpr(text, unit, scalar) {
+  const op = ['+', '-', '*', '/'][gRnd(4)];
+  const kind = Math.random();
+  if (scalar) {
+    let opnd;
+    if (kind < 0.55) {                                // 优先注入没用过的参数（自动"加参数"）
+      const cand = ['p1r', 'p1i', 'p2r', 'p2i', 'p3r', 'p3i', 'p4r', 'p4i'];
+      const unused = cand.filter(p => !new RegExp('\\b' + p + '\\b').test(text));
+      const pool = unused.length ? unused : cand;
+      opnd = pool[gRnd(pool.length)];
+    } else if (kind < 0.82) opnd = ['x', 'y', 't'][gRnd(3)];   // 变量
+    else opnd = (Math.random() * 3 - 1.5).toFixed(2);          // 常数
+    return `(${unit} ${op} ${opnd})`;
+  }
+  // 复数：+− 直接用，×÷ 走 cmul/cdiv
+  let opnd;
+  if (kind < 0.55) opnd = ['p1', 'p2'][gRnd(2)];
+  else if (kind < 0.82) opnd = ['z', 'c', 'zo'][gRnd(3)];
+  else opnd = `vec2(${(Math.random() * 3 - 1.5).toFixed(2)}, ${(Math.random() * 3 - 1.5).toFixed(2)})`;
+  if (op === '+') return `(${unit} + ${opnd})`;
+  if (op === '-') return `(${unit} - ${opnd})`;
+  return `${op === '*' ? 'cmul' : 'cdiv'}(${unit}, ${opnd})`;
+}
 function structMutate(text) {
   const calls = findCalls(text);
   if (!calls.length) return text;
   const c = calls[gRnd(calls.length)];
-  const uni = c.scalar ? FN_SWAPS[0] : FN_SWAPS[1];   // 同返回/入参类型的一元函数
-  const g = uni[gRnd(uni.length)];
+  const unit = text.slice(c.start, c.end);
   const r = Math.random();
-  if (!c.binary && r < 0.30 && text.length > 220) {   // 解包一元：f(INNER) → (INNER)（公式过长时更倾向解包）
+  // 1) 解包去一层（公式太长时更倾向），避免无限套娃
+  if (!c.binary && (r < 0.18 || text.length > 640)) {
     return text.slice(0, c.start) + text.slice(c.parenStart, c.end) + text.slice(c.end);
   }
-  if (r < 0.65 && text.length < 900) {                // 外包：CALL → g(CALL)
-    return text.slice(0, c.start) + g + '(' + text.slice(c.start, c.end) + ')' + text.slice(c.end);
+  // 2) 大概率：把子式和操作数用 +−×÷ 组合（引入算术 + 参数/变量，而非纯函数套娃）
+  if (r < 0.72) {
+    const grown = Math.random() < 0.5
+      ? growExpr(text, unit, c.scalar)                                  // 组合整个调用
+      : (() => {                                                       // 或组合它的参数：f(ARG) → f(grow(ARG))
+          const a0 = c.parenStart + 1, a1 = c.binary && c.commas.length ? c.commas[0] : c.end - 1;
+          const arg = text.slice(a0, a1);
+          return text.slice(c.start, a0) + growExpr(text, arg, c.scalar) + text.slice(a1, c.end);
+        })();
+    return text.slice(0, c.start) + grown + text.slice(c.end);
   }
-  const argStart = c.parenStart + 1;                  // 包裹（第一个）参数：f(ARG) → f(g(ARG))
-  const argEnd = c.binary && c.commas.length ? c.commas[0] : c.end - 1;
-  return text.slice(0, argStart) + g + '(' + text.slice(argStart, argEnd) + ')' + text.slice(argEnd);
+  // 3) 少量：包一层一元函数（保留一点，但不再是主要手段）
+  const uni = c.scalar ? FN_SWAPS[0] : FN_SWAPS[1];
+  const g = uni[gRnd(uni.length)];
+  return text.slice(0, c.start) + g + '(' + unit + ')' + text.slice(c.end);
 }
 
 // 找出公式里所有「可换的位置」：运算符 / 可互换函数 / 浮点常数（aggressive 时再加 参数 / 变量）
@@ -2162,6 +2195,8 @@ async function autoEvolve() {                      // 用 CLIP 新颖度自动�
   if (!aiOn || genoBusy) return;
   genoBusy = true;
   const btn = $('genoEvolve'); const txt = btn.textContent; btn.textContent = '进化中…';
+  const savedStrength = genoStrength;
+  genoStrength = Math.max(genoStrength, 3);         // 自动进化至少用「3处」，确保引入算术/参数（结构变异）
   try {
     for (let round = 0; round < 6; round++) {
       await genoFillDone;                          // 等缩略图渲染完
@@ -2176,7 +2211,7 @@ async function autoEvolve() {                      // 用 CLIP 新颖度自动�
     }
     await genoFillDone; await scoreGrid(genoGen);
     $('genoTip').textContent = '自动进化完成 · 蓝框=最独特，点它或双击应用';
-  } finally { btn.textContent = txt; genoBusy = false; }
+  } finally { genoStrength = savedStrength; btn.textContent = txt; genoBusy = false; }
 }
 async function critiqueGrid() {                    // 让本地视觉模型点评当前 9 个
   if (!aiOn || genoBusy) return;
