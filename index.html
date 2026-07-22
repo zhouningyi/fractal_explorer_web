@@ -2450,7 +2450,9 @@ function downloadSnapshot(item) {
 let savedSeq = 0;
 function doSaveAs() {
   if (!S.lastFRS) return;
-  const base = (S.lastFRS.name || 'fractal').split('/').pop().replace(/\.frs$/i, '');
+  const cur = currentSavedId ? loadSaved().find(x => x.id === currentSavedId) : null;
+  // 正在编辑某快照 → 用它的名字；否则用底层 FRS 文件名
+  const base = cur ? cur.name : (S.lastFRS.name || 'fractal').split('/').pop().replace(/\.frs$/i, '');
   const name = prompt('另存为（作品名）：', base + ' 副本');
   if (name === null) return;
   const nm = name.trim() || base + ' 副本';
