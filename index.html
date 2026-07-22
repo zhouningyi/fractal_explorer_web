@@ -523,11 +523,11 @@
         <button data-cols="3">小</button><button data-cols="2">中</button><button data-cols="1">大</button>
       </span>
       <span id="genoNav" class="segsel">
-        <button id="genoPrev" title="回退（上一批）" disabled>‹</button>
+        <button id="genoPrev" title="回退（上一批）  ⌘＜" disabled>‹</button>
         <button id="genoFwd" title="前进（下一批）" disabled>›</button>
       </span>
-      <button id="genoReroll" title="生成新一批（选中某格则以它为基准继续演化）">🎲 换一批</button>
-      <button id="genoEvolve" class="aiBtn" title="用 CLIP 新颖度自动演化，找独特风格" style="display:none">🤖 自动进化</button>
+      <button id="genoReroll" title="生成新一批（选中某格则以它为基准继续演化）  ⌘＞">🎲 换一批</button>
+      <button id="genoEvolve" class="aiBtn" title="用 CLIP 新颖度自动演化，找独特风格（进行中再点=停止）" style="display:none">🤖 自动进化</button>
       <button id="genoCritique" class="aiBtn" title="让本地视觉模型点评这 9 个、挑最独特的" style="display:none">🧠 AI 评审</button>
       <button id="genoApply" title="把当前预览的公式应用到主视图">✓ 用这个</button>
       <button id="genoClose" title="关闭（不应用）">✕ 关闭</button>
@@ -2194,27 +2194,30 @@ async function rememberApplied(i) {               // 应用某变体后记进档
   const u = cellDataURL(i); if (!u) return;
   try { await fetch('/remember', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ images: [u] }) }); } catch (e) {}
 }
+let genoEvolving = false, genoStop = false;
 async function autoEvolve() {                      // 用 CLIP 新颖度自动演化多代，找独特风格
+  if (genoEvolving) { genoStop = true; return; }   // 进行中再点 = 停止
   if (!aiOn || genoBusy) return;
-  genoBusy = true;
-  const btn = $('genoEvolve'); const txt = btn.textContent; btn.textContent = '进化中…';
+  genoBusy = true; genoEvolving = true; genoStop = false;
+  const btn = $('genoEvolve'); const txt = btn.textContent; btn.textContent = '⏹ 停止';
   const savedStrength = genoStrength;
   genoStrength = Math.max(genoStrength, 3);         // 自动进化至少用「3处」，确保引入算术/参数（结构变异）
   try {
-    for (let round = 0; round < 6; round++) {
-      await genoFillDone;                          // 等缩略图渲染完
-      await scoreGrid(genoGen);                    // 打分
+    let round = 0;
+    for (; round < 12 && !genoStop; round++) {      // 最多 12 代，可随时停止
+      await genoFillDone;                          if (genoStop) break;
+      await scoreGrid(genoGen);                    if (genoStop) break;
       const best = genoBestByAI();
       if (best < 0) break;
       genoSel = best; genoApplyVariant(genoVariants[best]); genoSyncSel();
-      await rememberApplied(best);                 // 记住这一代，novelty 继续往外推
-      $('genoTip').textContent = `自动进化第 ${round + 1}/6 代 · 选了第 ${best + 1} 格继续演化`;
+      await rememberApplied(best);                 if (genoStop) break;
+      $('genoTip').textContent = `自动进化第 ${round + 1} 代 · 选了第 ${best + 1} 格继续（再点「停止」结束）`;
       genoBaseText = genoVariants[best];           // 以最优为新基准
       genoBatch();
     }
-    await genoFillDone; await scoreGrid(genoGen);
-    $('genoTip').textContent = '自动进化完成 · 蓝框=最独特，点它或双击应用';
-  } finally { genoStrength = savedStrength; btn.textContent = txt; genoBusy = false; }
+    if (!genoStop) { await genoFillDone; await scoreGrid(genoGen); }
+    $('genoTip').textContent = (genoStop ? '已停止' : '自动进化完成') + ' · 蓝框=最独特，点它或双击应用';
+  } finally { genoStrength = savedStrength; btn.textContent = txt; genoBusy = false; genoEvolving = false; genoStop = false; }
 }
 async function critiqueGrid() {                    // 让本地视觉模型点评当前 9 个
   if (!aiOn || genoBusy) return;
@@ -2350,6 +2353,15 @@ $('genoCritique').addEventListener('click', critiqueGrid);
 $('genoApply').addEventListener('click', () => genoClose(true));
 $('genoClose').addEventListener('click', () => genoClose(false));
 $('genoModal').addEventListener('click', e => { if (e.target === $('genoModal')) genoClose(false); });
+// 创造公式内键盘：⌘/Ctrl + > 换一批、⌘/Ctrl + < 回退、Esc 关闭（进化中则停止）
+window.addEventListener('keydown', e => {
+  if (!$('genoModal').classList.contains('open')) return;
+  if (e.key === 'Escape') { if (genoEvolving) genoStop = true; else genoClose(false); return; }
+  if (!(e.metaKey || e.ctrlKey)) return;
+  const k = e.key;
+  if (k === '>' || (k === '.' && e.shiftKey)) { e.preventDefault(); genoReroll(); }        // ⌘+> 换一批
+  else if (k === '<' || (k === ',' && e.shiftKey)) { e.preventDefault(); genoPrev(); }      // ⌘+< 回退
+});
 
 // 工具栏图标悬停说明气泡（即时显示、名称加粗、自动避免出界）
 (() => {
