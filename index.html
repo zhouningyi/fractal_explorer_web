@@ -118,6 +118,17 @@
   .file.img { color: #b9a7cc; }
   .file.saved { display: flex; align-items: center; gap: 4px; cursor: grab; }
   .file.saved .fn { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .file.saved .renameInput {
+    flex: 1;
+    min-width: 0;
+    background: #16181d;
+    color: var(--text);
+    border: 1px solid var(--accent);
+    border-radius: 3px;
+    padding: 1px 4px;
+    font: inherit;
+    outline: none;
+  }
   .file.saved.dragging { opacity: .4; }
   .fold.dragover { background: #2a3f55; box-shadow: inset 0 0 0 1px var(--accent); }
   .savedhint { padding: 3px 10px 3px 26px; color: var(--dim); font-size: 11px; font-style: italic; }
@@ -526,7 +537,7 @@
         <button id="genoPrev" title="回退（上一批）  ⌘＜" disabled>‹</button>
         <button id="genoFwd" title="前进（下一批）" disabled>›</button>
       </span>
-      <button id="genoReroll" title="生成新一批（选中某格则以它为基准继续演化）  ⌘＞">🎲 换一批</button>
+      <button id="genoReroll" title="生成新一批（选中某格则以它为基准继续演化）  ⌘＞ / ⌘→">🎲 换一批</button>
       <button id="genoEvolve" class="aiBtn" title="用 CLIP 新颖度自动演化，找独特风格（进行中再点=停止）" style="display:none">🤖 自动进化</button>
       <button id="genoCritique" class="aiBtn" title="让本地视觉模型点评这 9 个、挑最独特的" style="display:none">🧠 AI 评审</button>
       <button id="genoApply" title="把当前预览的公式应用到主视图">✓ 用这个</button>
@@ -1235,7 +1246,14 @@ function makeSavedItem(s) {
   el.dataset.savedId = s.id;
   el.draggable = true;
   el.innerHTML = `<span class="dot tsaved"></span><span class="fn"></span><button class="delsaved" title="删除">×</button>`;
-  el.querySelector('.fn').textContent = s.name;
+  const fn = el.querySelector('.fn');
+  fn.textContent = s.name;
+  fn.title = '双击重命名';
+  fn.addEventListener('dblclick', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    beginSavedRename(s, el);
+  });
   el.addEventListener('click', e => {
     if (e.target.closest('.delsaved')) return;
     navMode = 'files';
@@ -1257,6 +1275,44 @@ function makeSavedItem(s) {
   });
   el.addEventListener('dragend', () => el.classList.remove('dragging'));
   return el;
+}
+
+// 快照名称是作品树里的用户数据：双击名称进入行内编辑，回车/失焦保存，Esc 取消。
+function beginSavedRename(s, el) {
+  const fn = el.querySelector('.fn');
+  if (!fn || fn.querySelector('input')) return;
+  const oldName = s.name || '未命名作品';
+  const input = document.createElement('input');
+  input.className = 'renameInput';
+  input.type = 'text';
+  input.value = oldName;
+  input.setAttribute('aria-label', '作品名称');
+  fn.textContent = '';
+  fn.appendChild(input);
+  let finished = false;
+  const finish = save => {
+    if (finished) return;
+    finished = true;
+    const nextName = input.value.trim();
+    if (save && nextName && nextName !== oldName) {
+      s.name = nextName;
+      writeSaved(loadSaved());
+      buildTree(currentFilter);
+      highlightSaved(s.id);
+      $('status').textContent = '✓ 已重命名为「' + nextName + '」';
+    } else {
+      fn.textContent = oldName;
+    }
+  };
+  input.addEventListener('click', e => e.stopPropagation());
+  input.addEventListener('mousedown', e => e.stopPropagation());
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); input.blur(); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); input.blur(); }
+  });
+  input.addEventListener('blur', () => finish(true));
+  input.focus();
+  input.select();
 }
 
 let currentFilter = '';
@@ -1551,6 +1607,7 @@ document.getElementById('animate').addEventListener('change', e => {
   S.animate = e.target.checked;
   if (S.animate && animT === null) tick();
   if (!S.animate && animT !== null) { cancelAnimationFrame(animT); animT = null; }
+  flushSession();
 });
 function tick() {
   S.offset = (S.offset + 0.6) % 360;
@@ -1710,13 +1767,15 @@ let saveT = null;
 // 当前全部可覆盖状态（视图/参数/渐变/公式）
 function currentOver() {
   return {
-    center: S.center, scale: S.scale, rot: S.rot,
+    // 快照必须与运行时状态断开引用，否则拖动/调参会污染未保存的保存点。
+    center: [...S.center], scale: S.scale, rot: S.rot,
     density: S.density, offset: S.offset, mapmode: S.mapmode,
     maxIter: S.maxIter, bailout: S.bailout,
-    params: S.params, cval: S.cval, paramRange: S.paramRange, aspectMode: S.aspectMode,
+    params: {...S.params}, cval: [...S.cval], paramRange: S.paramRange, aspectMode: S.aspectMode,
     aw: +$('aw').value || 16, ah: +$('ah').value || 9,   // 自定义画幅原始输入，精确往返
-    palNodes: S.palNodes, palSel: S.palSelKey, formula: $('formula').value,
-    builtinCtx: S.builtinCtx,   // 公式的 fn/decls 上下文（遗传公式与内置公式不同），撤销跨类型才可靠
+    palNodes: S.palNodes.map(n => ({...n})), palSel: S.palSelKey, formula: $('formula').value,
+    builtinCtx: S.builtinCtx ? {...S.builtinCtx} : null,   // 公式的 fn/decls 上下文（遗传公式与内置公式不同），撤销跨类型才可靠
+    animate: S.animate,
   };
 }
 // 当前作品完整快照（原始 FRS + 覆盖状态），自包含可重现
@@ -1728,24 +1787,29 @@ function snapshot() {
 function applyOver(o) {
   if (!o) return;
   try {
-    if (Array.isArray(o.center)) S.center = o.center;
+    if (Array.isArray(o.center)) S.center = [...o.center];
     for (const k of ['scale','rot','density','offset','mapmode','maxIter','bailout']) {
       if (typeof o[k] === 'number') S[k] = o[k];
     }
     if (o.params) Object.assign(S.params, o.params);
-    if (Array.isArray(o.cval)) S.cval = o.cval;
+    if (Array.isArray(o.cval)) S.cval = [...o.cval];
     if (typeof o.paramRange === 'number') S.paramRange = o.paramRange;
     if (typeof o.aw === 'number') $('aw').value = o.aw;   // 先回填自定义画幅输入，再由 syncAspectUI 决定是否显示
     if (typeof o.ah === 'number') $('ah').value = o.ah;
     if (o.aspectMode !== undefined) { S.aspectMode = o.aspectMode; syncAspectUI(); applyAspectMode(); }   // applyAspectMode 会 resize 画布，否则自定义画幅刷新后丢失
     if (Array.isArray(o.palNodes) && o.palNodes.length >= 2) {
-      S.palNodes = o.palNodes;
+      S.palNodes = o.palNodes.map(n => ({...n}));
       uploadPalette();
       buildStopEditor();
     }
     S.palSelKey = o.palSel || null;
     syncPalSelUI();
-    if ('builtinCtx' in o) S.builtinCtx = o.builtinCtx;   // 先还原公式上下文，applyFormula 才能用对的 fn/decls
+    if ('builtinCtx' in o) S.builtinCtx = o.builtinCtx ? {...o.builtinCtx} : null;   // 先还原公式上下文，applyFormula 才能用对的 fn/decls
+    // 旧快照没有 animate 字段时按关闭处理；避免加载旧快照时继承当前作品的动画状态。
+    const wantAnimate = typeof o.animate === 'boolean' ? o.animate : false;
+    S.animate = wantAnimate;
+    $('animate').checked = wantAnimate;
+    if (!wantAnimate && animT !== null) { cancelAnimationFrame(animT); animT = null; }
     if (o.formula !== undefined && o.formula !== $('formula').value) {   // 与当前编辑框不同才重编译（撤销/重做公式可靠）
       $('formula').value = o.formula;
       applyFormula(true);
@@ -1753,6 +1817,7 @@ function applyOver(o) {
     syncUI();
     buildParamSliders();
     render();
+    if (S.animate && animT === null) tick();
   } catch (e) {}
 }
 // 加载一个快照（拖入 JSON / 点击"我的作品"）
@@ -2358,9 +2423,14 @@ window.addEventListener('keydown', e => {
   if (!$('genoModal').classList.contains('open')) return;
   if (e.key === 'Escape') { if (genoEvolving) genoStop = true; else genoClose(false); return; }
   if (!(e.metaKey || e.ctrlKey)) return;
-  const k = e.key;
-  if (k === '>' || (k === '.' && e.shiftKey)) { e.preventDefault(); genoReroll(); }        // ⌘+> 换一批
-  else if (k === '<' || (k === ',' && e.shiftKey)) { e.preventDefault(); genoPrev(); }      // ⌘+< 回退
+  // macOS 的「>」键是 Shift + Period；不同浏览器/输入法可能报告为
+  // key='>', key='.' 或 code='Period'，所以三种情况都兼容。
+  // macOS 的 < / > 实际位于 Comma / Period 键上。优先判断 code，避免
+  // 某些键盘布局把「<」的 e.key 错报成「>」时误生成新一批。
+  const previousBatch = e.key === 'ArrowLeft' || e.key === '<' || e.key === ',' || e.code === 'Comma';
+  const nextBatch = e.key === 'ArrowRight' || e.key === '>' || e.key === '.' || e.code === 'Period';
+  if (previousBatch) { e.preventDefault(); genoPrev(); return; }      // ⌘+< 只回退，不生成
+  if (nextBatch) { e.preventDefault(); genoReroll(); return; }        // ⌘+> 生成新一批
 });
 
 // 工具栏图标悬停说明气泡（即时显示、名称加粗、自动避免出界）
