@@ -527,7 +527,7 @@
       <span class="tb-gap"></span>
       <span class="genoLbl">改动</span>
       <span id="genoStrength" class="segsel">
-        <button data-n="1">1 处</button><button data-n="2">2 处</button><button data-n="3">3 处</button><button data-n="5">大改</button>
+        <button data-n="1">1 处</button><button data-n="2">2 处</button><button data-n="3">3 处</button><button data-n="4">4 处</button><button data-n="5" title="换 5 处，函数/算子/参数全面重排，改得最狠">5 处</button>
       </span>
       <span class="genoLbl">🔍</span>
       <span id="genoZoom" class="segsel">
@@ -631,6 +631,13 @@ const FALLBACK = {   // 内置公式兜底：z² + c
 // ======================= FE 内置公式（从 fe.exe 2.02 逆向移植） =======================
 // GLSL 复数库：语义严格照抄 FE 的 Complex.pas（含 CLn 的 log2/e 怪癖、ExpTol=64 钳制、CCeil 实为 Trunc 的原版 bug）
 const CLIB = `
+// GLSL ES 1.0 无内建标量 sinh/cosh/tanh，这里补上（float 与 vec2 逐分量都可用），供公式与变异使用
+float sinh(float x){ float e = exp(clamp(x, -32.0, 32.0)); return 0.5*(e - 1.0/e); }
+float cosh(float x){ float e = exp(clamp(x, -32.0, 32.0)); return 0.5*(e + 1.0/e); }
+float tanh(float x){ float e = exp(clamp(2.0*x, -32.0, 32.0)); return (e - 1.0)/(e + 1.0); }
+vec2 sinh(vec2 v){ return vec2(sinh(v.x), sinh(v.y)); }
+vec2 cosh(vec2 v){ return vec2(cosh(v.x), cosh(v.y)); }
+vec2 tanh(vec2 v){ return vec2(tanh(v.x), tanh(v.y)); }
 vec2 cmul(vec2 a, vec2 b){ return vec2(a.x*b.x - a.y*b.y, a.x*b.y + a.y*b.x); }
 vec2 cdiv(vec2 a, vec2 b){ float d = b.x*b.x + b.y*b.y + 1e-20; return vec2((a.x*b.x + a.y*b.y)/d, (a.y*b.x - a.x*b.y)/d); }
 vec2 csqr(vec2 z){ return vec2(z.x*z.x - z.y*z.y, 2.0*z.x*z.y); }
@@ -2034,37 +2041,113 @@ function mutSites(text, aggressive) {
 // 在当前公式上变异。档位越高改得越狠：
 //   1/2 处 = 纯 token（换函数为主，细微）；3 处 = +1 结构变异；
 //   大改(5) = 3 次结构变异 + 函数/参数/变量/运算符全面重排（彻底换骨架）
-function mutateFormula(text, n) {
-  const big = n >= 5;
-  const structCount = big ? 3 : (n >= 3 ? 1 : 0);
-  for (let k = 0; k < structCount; k++) text = structMutate(text);
-  const sites = mutSites(text, big);
-  if (!sites.length) return text;
-  const byKind = k => gShuffle(sites.filter(s => s.kind === k));
-  let chosen;
-  if (big) {
-    // 大改：函数/参数/变量/运算符各取几处，均衡地大幅重排
-    chosen = [...byKind('fn').slice(0, 3), ...byKind('param').slice(0, 3),
-              ...byKind('var').slice(0, 2), ...byKind('op').slice(0, 2), ...byKind('num').slice(0, 1)];
-    gShuffle(chosen); chosen = chosen.slice(0, 9);
-  } else {
-    const fns = byKind('fn'), rest = gShuffle(sites.filter(s => s.kind !== 'fn'));
-    const wantFn = fns.length ? Math.min(fns.length, Math.max(1, Math.round(n * 0.67))) : 0;   // 约 2/3 给函数
-    chosen = fns.slice(0, wantFn).concat(rest.slice(0, n - wantFn));
-    if (chosen.length < n) chosen = chosen.concat(fns.slice(wantFn));
-    chosen = chosen.slice(0, n);
+function mutateFormula(base, strength) {
+  const gRnd = n => Math.floor(Math.random() * n);
+  const rr = (a, b) => a + Math.random() * (b - a);
+  // 所有 GLSL ES 1.0 可用的一元函数（含 CLIB 补的 sinh/cosh/tanh），对 float 与 vec2 皆合法
+  const FN  = ['sin','cos','tan','asin','acos','atan','sinh','cosh','tanh',
+               'exp','log','exp2','log2','sqrt','inversesqrt',
+               'abs','sign','floor','ceil','fract','radians','degrees'];
+  const OPS = ['+','-','*','/'];
+  const ATOMS = ['z','c','p1r','p2r'];
+  const want = strength;
+  const reFn   = new RegExp('\\b(' + FN.join('|') + ')\\b', 'g');   // 由 FN 动态生成，避免两处漏配
+  const reNum  = /(?<![\w.])\d*\.\d+/g;   // 只匹配浮点常数，且前不接标识符/点——避免误伤 p1r、log2、exp2 等里的数字
+  const reAtom = /\b(z|c|p1r|p2r)\b/g;
+  const reOp   = /[+\-*/]/g;
+  // 找 open 处 '(' 匹配的 ')'（用于包裹子段，保持括号平衡）
+  const matchParen = (s, open) => {
+    let d = 0;
+    for (let i = open; i < s.length; i++) {
+      if (s[i] === '(') d++;
+      else if (s[i] === ')') { d--; if (d === 0) return i; }
+    }
+    return -1;
+  };
+  // 二元/区间算子——注入可调常数。isVec 时只用「genType, float」安全子集（第二参 float，标量与 vec2 都合法）；
+  // 标量时额外解锁 pow/atan/mix（两参需同型，仅对 float 合法），从根上避免黑格
+  const binWrap = (x, isVec) => {
+    const k = rr(0.5, 3).toFixed(3), lo = rr(-1, 0.3).toFixed(3), hi = rr(0.7, 2.5).toFixed(3);
+    const a = rr(-0.5, 0.5).toFixed(3), b = rr(0.6, 1.6).toFixed(3), t = rr(0.15, 0.85).toFixed(3);
+    const safe = [
+      'mod(' + x + ', ' + k + ')',
+      'min(' + x + ', ' + k + ')',
+      'max(' + x + ', ' + k + ')',
+      'clamp(' + x + ', ' + lo + ', ' + hi + ')',
+      'smoothstep(' + a + ', ' + b + ', ' + x + ')',
+      'step(' + k + ', ' + x + ')',
+    ];
+    if (isVec) return safe[gRnd(safe.length)];
+    const all = safe.concat([
+      'pow(abs(' + x + '), ' + k + ')',   // abs 避免负底数 NaN
+      'atan(' + x + ', ' + k + ')',
+      'mix(' + x + ', ' + k + ', ' + t + ')',
+    ]);
+    return all[gRnd(all.length)];
+  };
+  // 只对「最后一条赋值语句的 RHS」做变换，保持 `z = ...;` 语句结构合法（表达式型 base 无 = 时退化为整段）
+  const withRHS = (code, fn) => {
+    const m = /(?<![<>=!])=(?!=)\s*([^;]+?)\s*;?\s*$/.exec(code);
+    if (!m) return fn(code);
+    const rhs = m[1], start = m.index + m[0].indexOf(rhs);
+    return code.slice(0, start) + fn(rhs) + code.slice(start + rhs.length);
+  };
+  let out = base, edits = 0, guard = 0;
+  while (edits < want && guard++ < 80) {
+    const fnHits = [...out.matchAll(reFn)];
+    const opHits = [...out.matchAll(reOp)];
+    const numHits = [...out.matchAll(reNum)];
+    const atomHits = [...out.matchAll(reAtom)];
+    const parenPos = [];
+    for (let i = 0; i < out.length; i++) if (out[i] === '(') parenPos.push(i);
+    const pool = [];
+    if (fnHits.length)   pool.push('fn');
+    if (opHits.length)   pool.push('op');
+    if (numHits.length)  pool.push('num', 'num');   // 常数微扰权重高些
+    if (atomHits.length) pool.push('var', 'fn2');   // 变量互换 / 二元包裹
+    if (parenPos.length) pool.push('wrapSub');      // 包裹随机子段
+    pool.push('wrap', 'inject');
+    const kind = pool[gRnd(pool.length)];
+    if (kind === 'fn') {
+      const hh = fnHits[gRnd(fnHits.length)];
+      out = out.slice(0, hh.index) + FN[gRnd(FN.length)] + out.slice(hh.index + hh[0].length);
+    } else if (kind === 'op') {
+      const hh = opHits[gRnd(opHits.length)];
+      out = out.slice(0, hh.index) + OPS[gRnd(OPS.length)] + out.slice(hh.index + hh[0].length);
+    } else if (kind === 'num') {
+      const hh = numHits[gRnd(numHits.length)];
+      const v = parseFloat(hh[0]);
+      const nv = v + rr(-1, 1) * (Math.abs(v) || 1) * 0.5;
+      const ns = (Number.isInteger(v) && Math.random() < 0.5) ? String(Math.round(nv)) : nv.toFixed(3);
+      out = out.slice(0, hh.index) + ns + out.slice(hh.index + hh[0].length);
+    } else if (kind === 'var') {
+      const hh = atomHits[gRnd(atomHits.length)];
+      const cur = hh[0];
+      const rep = (cur === 'z') ? 'c' : (cur === 'c') ? 'z' : (cur === 'p1r') ? 'p2r' : 'p1r';  // 同类互换，类型安全
+      out = out.slice(0, hh.index) + rep + out.slice(hh.index + hh[0].length);
+    } else if (kind === 'fn2') {
+      const hh = atomHits[gRnd(atomHits.length)];
+      const isVec = (hh[0] === 'z' || hh[0] === 'c');   // z/c 是 vec2，p1r/p2r 是 float
+      out = out.slice(0, hh.index) + binWrap(hh[0], isVec) + out.slice(hh.index + hh[0].length);
+    } else if (kind === 'wrapSub') {
+      const p = parenPos[gRnd(parenPos.length)];
+      if (p > 0 && /\w/.test(out[p - 1])) continue;   // '(' 前是标识符→是函数调用括号，插入会黏连（csqr+sin→csqrsin），跳过
+      const q = matchParen(out, p);
+      if (q < 0) continue;   // 不平衡则跳过，不计入 edits
+      out = out.slice(0, p) + FN[gRnd(FN.length)] + '(' + out.slice(p, q + 1) + ')' + out.slice(q + 1);
+    } else if (kind === 'wrap') {
+      out = withRHS(out, e => FN[gRnd(FN.length)] + '(' + e + ')');
+    } else { // inject：加性平移 / 乘性缩放 / 交叉项（只作用于 RHS，保持语句合法）
+      const pr = 'p' + (1 + gRnd(2)) + 'r';
+      switch (gRnd(3)) {
+        case 0:  out = withRHS(out, e => '(' + e + ') ' + OPS[gRnd(OPS.length)] + ' ' + pr + '*' + rr(0.2, 1.5).toFixed(2)); break;
+        case 1:  out = withRHS(out, e => '(' + e + ') * (1.0 + ' + pr + '*' + rr(-0.8, 0.8).toFixed(2) + ')'); break;
+        default: out = withRHS(out, e => '(' + e + ') + ' + pr + '*' + ATOMS[gRnd(ATOMS.length)] + '*' + rr(0.2, 1.2).toFixed(2));
+      }
+    }
+    edits++;
   }
-  chosen.sort((a, b) => b.i - a.i);       // 从后往前替换，避免偏移
-  for (const s of chosen) {
-    let rep;
-    if (s.kind === 'op') rep = OP_SWAP[s.tk];
-    else if (s.kind === 'fn') { const o = fnGroupOf(s.tk).filter(x => x !== s.tk); rep = o[gRnd(o.length)]; }
-    else if (s.kind === 'param') { const o = PARAMS.filter(x => x !== s.tk); rep = o[gRnd(o.length)]; }
-    else if (s.kind === 'var') { const o = SVARS.filter(x => x !== s.tk); rep = o[gRnd(o.length)]; }
-    else { const v = parseFloat(s.tk), f = [0.5, 2, 1.5, 0.75, -1][gRnd(5)]; rep = (+(f < 0 ? -v : v * f).toFixed(3)).toString(); if (!/\./.test(rep)) rep += '.0'; }
-    text = text.slice(0, s.i) + rep + text.slice(s.i + s.len);
-  }
-  return text;
+  return out;
 }
 
 // 离屏缩略图渲染器（单个 GL 上下文，编译任意 code/decls/pre 绘制，再 blit 到 2D 画布）
@@ -2156,7 +2239,7 @@ const genoTG = (() => {
   };
 })();
 
-const GENO_LEVELS = [1, 2, 3, 5];   // 改动档位：换几处
+const GENO_LEVELS = [1, 2, 3, 4, 5];   // 改动档位：换几处（越大改得越狠）
 let genoStrength = 2;
 let genoBaseText = '';       // 当前变异基准（打开时=原公式；选中某变体后可设为它）
 let genoBaseCtx = { decls: '', pre: '' };   // 基准公式的 fn/decls 上下文（变异保持不变）
@@ -2364,6 +2447,7 @@ function genoRenderGrid() {
       requestAnimationFrame(step);
     })();
   });
+  genoSaveSession();
 }
 function genoSetStrength(v) {
   genoStrength = v;
@@ -2378,6 +2462,43 @@ function genoSetZoom(cols) {
   $('genoGrid').classList.toggle('fit', cols === 3);   // 3 列=3×3 塞满一屏；否则可滚动
   genoRenderGrid();   // 保持同一批公式，按新单元格尺寸重渲
 }
+// ---- 创造面板会话持久化：刷新/重开可恢复到上次的批次与历史 ----
+const GENO_STORE = 'fractalStudio.geno.v1';
+function genoSaveSession() {
+  try {
+    const m = $('genoModal');
+    const open = !!(m && m.style.display && m.style.display !== 'none');
+    if (!open) { localStorage.setItem(GENO_STORE, JSON.stringify({ open: false })); return; }
+    localStorage.setItem(GENO_STORE, JSON.stringify({
+      open: true, baseText: genoBaseText, baseCtx: genoBaseCtx, saved: genoSaved,
+      strength: genoStrength, history: genoHistory, idx: genoHistIdx
+    }));
+  } catch (e) { /* 隐私模式/超额静默 */ }
+}
+function genoLoadSession() {
+  let g; try { g = JSON.parse(localStorage.getItem(GENO_STORE) || 'null'); } catch (e) { g = null; }
+  if (!g || !g.open) return;
+  const m0 = $('genoModal'); if (m0 && m0.style.display === 'flex') return;   // 已打开则不打断
+  try {
+    if (!genoTG) genoTG = makeThumbGen();
+    genoSaved    = g.saved || { text: currentFormulaText(), over: currentOver(), ctx: S.builtinCtx };
+    genoBaseText = g.baseText || (genoSaved && genoSaved.text) || currentFormulaText();
+    genoBaseCtx  = g.baseCtx || { decls: '', pre: '' };
+    genoStrength = g.strength || genoStrength;
+    genoHistory  = Array.isArray(g.history) ? g.history : [];
+    genoHistIdx  = (typeof g.idx === 'number') ? g.idx : genoHistory.length - 1;
+    genoSel = -1; genoBusy = false; genoStopReq = false;
+    const gs = $('genoStrength'); if (gs) { const k = GENO_LEVELS.indexOf(genoStrength); if (k >= 0) gs.value = k; }
+    $('genoModal').style.display = 'flex';
+    window.addEventListener('keydown', genoKey, true);
+    if (genoHistIdx >= 0 && genoHistory[genoHistIdx] && genoHistory[genoHistIdx].variants) {
+      genoVariants = genoHistory[genoHistIdx].variants.slice();
+      updateGenoNav(); genoRenderGrid();
+    } else { genoBatch(); }
+    aiPing().then(ok => { if (ok) scoreGrid(genoGen); });
+  } catch (e) { /* 恢复失败静默，保持关闭 */ }
+}
+window.addEventListener('load', () => { try { genoLoadSession(); } catch (e) {} });
 function genoOpen() {
   genoSaved = { text: $('formula').value, ctx: S.builtinCtx };
   genoBaseText = genoSaved.text;
@@ -2406,6 +2527,7 @@ function genoClose(apply) {
     applyFormula(true);
   }
   genoSaved = null;
+  genoSaveSession();
 }
 $('genetic').addEventListener('click', genoOpen);
 $('genoStrength').addEventListener('click', e => { const b = e.target.closest('button'); if (b) genoSetStrength(+b.dataset.n); });
