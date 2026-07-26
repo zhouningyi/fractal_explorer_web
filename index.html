@@ -2038,7 +2038,9 @@ function mutSites(text, aggressive) {
   }
   return sites;
 }
-// 在当前公式上变异。档位越高改得越狠：
+// 在当前公式上变异。算子分三类：等长替换（fn/op/num/var）、生长（wrap/wrapSub/wrapArg/
+// inject/injectArg/fn2）、收缩（unwrap/dropTerm，权重随公式长度上调，抗 bloat）。
+// 档位越高改得越狠：
 //   1/2 处 = 纯 token（换函数为主，细微）；3 处 = +1 结构变异；
 //   大改(5) = 3 次结构变异 + 函数/参数/变量/运算符全面重排（彻底换骨架）
 function mutateFormula(base, strength) {
@@ -2049,7 +2051,10 @@ function mutateFormula(base, strength) {
                'exp','log','exp2','log2','sqrt','inversesqrt',
                'abs','sign','floor','ceil','fract','radians','degrees'];
   const OPS = ['+','-','*','/'];
-  const ATOMS = ['z','c','p1r','p2r'];
+  // 注入变量必须是本公式真有的：标量公式（Popcorn 类只有 x/y/t/ci）里没有 z/c，
+  // 硬塞 p1r*z*0.9 就是 undeclared identifier。x/y/cr/ci/p*r 由 fragSrc 恒声明，vec2 的要现查
+  const SCA_ATOMS = ['x', 'y', 'cr', 'ci', 'p1r', 'p2r'];
+  const vecAtomsIn = s => ['z', 'c', 'zo', 'z1', 'z2'].filter(v => new RegExp('\\b' + v + '\\b').test(s));
   const want = strength;
   const reFn   = new RegExp('\\b(' + FN.join('|') + ')\\b', 'g');   // 由 FN 动态生成，避免两处漏配
   const reNum  = /(?<![\w.])\d*\.\d+/g;   // 只匹配浮点常数，且前不接标识符/点——避免误伤 p1r、log2、exp2 等里的数字
@@ -2064,6 +2069,68 @@ function mutateFormula(base, strength) {
     }
     return -1;
   };
+  // 扫描所有括号段。nameStart<open 说明是函数调用（回退到函数名起点，包裹时整段一起包，
+  // 避免在 '(' 处插入造成的 csqr+sin→csqrsin 黏连）
+  const scanParens = s => {
+    const res = [];
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] !== '(') continue;
+      const q = matchParen(s, i);
+      if (q < 0) continue;
+      let ns = i;
+      while (ns > 0 && /[A-Za-z0-9_]/.test(s[ns - 1])) ns--;
+      res.push({ open: i, close: q, nameStart: ns, isCall: ns < i, name: s.slice(ns, i) });
+    }
+    return res;
+  };
+  // 把 (a, b, c) 按顶层逗号切成各参数的绝对区间——只动单个参数，多参函数也安全
+  const splitArgs = (s, open, close) => {
+    const parts = [];
+    let d = 0, st = open + 1;
+    for (let i = open + 1; i < close; i++) {
+      if (s[i] === '(') d++;
+      else if (s[i] === ')') d--;
+      else if (s[i] === ',' && d === 0) { parts.push([st, i]); st = i + 1; }
+    }
+    parts.push([st, close]);
+    return parts.filter(p => s.slice(p[0], p[1]).trim());
+  };
+  // 顶层有无裸运算符——剥壳后据此决定要不要补括号保住优先级（2.0*sin(a+b) 剥成 2.0*a+b 会变味）
+  const hasTopOp = e => {
+    let d = 0;
+    for (let i = 0; i < e.length; i++) {
+      const ch = e[i];
+      if (ch === '(') { d++; continue; }
+      if (ch === ')') { d--; continue; }
+      if (i > 0 && d === 0 && '+-*/'.indexOf(ch) >= 0) return true;
+    }
+    return false;
+  };
+  // 表达式按顶层 +/- 切成加性项（一元正负号、科学计数法的 e- 不算分隔）
+  const splitTerms = e => {
+    const res = [];
+    let d = 0, st = 0, sign = '+';
+    for (let i = 0; i < e.length; i++) {   // 必须从 0 起计深度：漏掉首字符 '(' 会把括号内的 + 当顶层，切出不平衡的项
+      const ch = e[i];
+      if (ch === '(') { d++; continue; }
+      if (ch === ')') { d--; continue; }
+      if (i > 0 && d === 0 && (ch === '+' || ch === '-')) {
+        const prev = e.slice(0, i).replace(/\s+$/, '');
+        if (!prev || /[+\-*/(,]$/.test(prev) || /\d[eE]$/.test(prev)) continue;
+        res.push({ sign: sign, text: e.slice(st, i) });
+        sign = ch; st = i + 1;
+      }
+    }
+    res.push({ sign: sign, text: e.slice(st) });
+    return res.filter(t => t.text.trim());
+  };
+  // 粗判一段表达式是不是 vec2：含 vec2 变量，或调用了复数库/内置函数槽（cos/ceil 等 genType 函数不算）
+  const GENFN = FN.concat(['mod', 'min', 'max', 'clamp', 'smoothstep', 'step', 'pow', 'atan', 'mix']);
+  const looksVec = t => /\b(z|c|zo|zprev|z1|z2|z3|p1|p2|p3|p4)\b/.test(t) ||
+    [...t.matchAll(/\b([A-Za-z_]\w*)\s*\(/g)].some(m => GENFN.indexOf(m[1]) < 0 && /^(c[a-z]+|fn[12]|vec2)$/.test(m[1]));
+  // 最后一条赋值语句的 RHS（表达式型 base 无 = 时退化为整段）
+  const reTail = /(?<![<>=!])=(?!=)\s*([^;]+?)\s*;?\s*$/;
+  const rhsOf = code => { const m = reTail.exec(code); return m ? m[1] : code; };
   // 二元/区间算子——注入可调常数。isVec 时只用「genType, float」安全子集（第二参 float，标量与 vec2 都合法）；
   // 标量时额外解锁 pow/atan/mix（两参需同型，仅对 float 合法），从根上避免黑格
   const binWrap = (x, isVec) => {
@@ -2087,7 +2154,7 @@ function mutateFormula(base, strength) {
   };
   // 只对「最后一条赋值语句的 RHS」做变换，保持 `z = ...;` 语句结构合法（表达式型 base 无 = 时退化为整段）
   const withRHS = (code, fn) => {
-    const m = /(?<![<>=!])=(?!=)\s*([^;]+?)\s*;?\s*$/.exec(code);
+    const m = reTail.exec(code);
     if (!m) return fn(code);
     const rhs = m[1], start = m.index + m[0].indexOf(rhs);
     return code.slice(0, start) + fn(rhs) + code.slice(start + rhs.length);
@@ -2103,20 +2170,60 @@ function mutateFormula(base, strength) {
     const pool = (alt.length && Math.random() < 0.75) ? alt : FN;
     return pool[gRnd(pool.length)];
   };
+  // 每条赋值语句的 RHS 是否引用了自己的左值。x = x - p3r*cos(…) 一旦被删成 x = -p3r*cos(…)，
+  // 迭代就不再依赖自身，画面退化成纯色——编译得过，但格子是废的
+  const refSig = s => s.split(';').map(st => {
+    const i = st.indexOf('=');
+    if (i < 0) return '';
+    const lv = st.slice(0, i).trim().replace(/^(?:vec2|float|int)\s+/, '');
+    if (!/^[A-Za-z_]\w*$/.test(lv)) return '';
+    return new RegExp('\\b' + lv + '\\b').test(st.slice(i + 1)) ? lv : '';
+  }).filter(Boolean).join(',');
   let out = base, edits = 0, guard = 0;
   while (edits < want && guard++ < 80) {
-    const fnHits = [...out.matchAll(reFn)];
-    const opHits = [...out.matchAll(reOp)];
+    const before = out, sigBefore = refSig(out);
+    // 赋值号左侧标识符的区间——var/fn2 必须绕开：包裹左值（mod(z,1.5) = …）必编译失败，
+    // 换掉左值（c = …）能编译但 z 不再迭代，两者都是废格
+    const lvalSpans = [];
+    { const reL = /(?:^|;)\s*(?:vec2\s+)?([A-Za-z_]\w*)\s*=(?!=)/g; let m;
+      while ((m = reL.exec(out))) { const s = m.index + m[0].lastIndexOf(m[1]); lvalSpans.push([s, s + m[1].length]); } }
+    const inLval = i => lvalSpans.some(sp => i >= sp[0] && i < sp[1]);
+    const parens = scanParens(out);
+    // 双参调用位置的函数名不能换成一元函数：binWrap 产生的 atan(x, k) 换成 log2 就是 log2(x, k)
+    const multiPos = new Set();
+    for (const p of parens) if (p.isCall && splitArgs(out, p.open, p.close).length > 1) multiPos.add(p.nameStart);
+    const fnHits = [...out.matchAll(reFn)].filter(h => !multiPos.has(h.index));
+    // 一元正负号不能当二元算子换：clamp(z, -0.564, …) 里的 '-' 换成 '*' 会得到 clamp(z, *0.564, …)
+    const opHits = [...out.matchAll(reOp)].filter(h => {
+      const prev = out.slice(0, h.index).replace(/\s+$/, '');
+      return prev && !/[+\-*/(,=]$/.test(prev) && !/\d[eE]$/.test(prev);
+    });
     const numHits = [...out.matchAll(reNum)];
-    const atomHits = [...out.matchAll(reAtom)];
-    const parenPos = [];
-    for (let i = 0; i < out.length; i++) if (out[i] === '(') parenPos.push(i);
+    const atomHits = [...out.matchAll(reAtom)].filter(h => !inLval(h.index));
+    const calls  = parens.filter(p => p.isCall);
+    // 能安全剥壳的调用：一元，且「返回型 = 参数型」——FN 全是 genType，c* 复数库全是 vec2→vec2，
+    // fn1/fn2 是内置函数槽。length(z)→z 会把 float 变 vec2，必须排除
+    const peels  = calls.filter(p => splitArgs(out, p.open, p.close).length === 1 &&
+                                     (FN.indexOf(p.name) >= 0 || /^(c[a-z]+|fn[12])$/.test(p.name)));
+    // 可删项的区间：RHS 整体 + 每个括号段的每个参数。只盯 RHS 顶层的话，wrap 一旦把整段包成
+    // sin(…)，顶层就永远只剩一项，最有力的收缩算子从此失效
+    const dropSpans = [];
+    { const r = reTail.exec(out);
+      if (r) { const a = r.index + r[0].indexOf(r[1]); dropSpans.push([a, a + r[1].length]); }
+      else dropSpans.push([0, out.length]);
+      for (const p of parens) for (const a of splitArgs(out, p.open, p.close)) dropSpans.push(a); }
+    const drops = dropSpans.filter(sp => splitTerms(out.slice(sp[0], sp[1])).length > 1);
     const pool = [];
     if (fnHits.length)   pool.push('fn', 'fn', 'fn');   // 换函数身份权重调高，推动跳出三角
     if (opHits.length)   pool.push('op');
     if (numHits.length)  pool.push('num', 'num');   // 常数微扰权重高些
     if (atomHits.length) pool.push('var', 'fn2');   // 变量互换 / 二元包裹
-    if (parenPos.length) pool.push('wrapSub');      // 包裹随机子段
+    if (parens.length)   pool.push('wrapSub');      // 包裹整个子段（函数调用连名字一起包）
+    if (calls.length)    pool.push('wrapArg', 'injectArg');   // 钻进参数：csqr(z)→csqr(tanh(z))、sin(x)→sin((x)+1.2)
+    // 越长越倾向简化：不给收缩算子的话公式只增不减，十几代后深层结构再也改不动（GP bloat）
+    const bloat = 1 + Math.min(5, Math.floor(out.length / 50));
+    if (peels.length) for (let i = 0; i < bloat; i++) pool.push('unwrap');            // 剥壳 tan(x)→x
+    if (drops.length) for (let i = 0; i < bloat; i++) pool.push('dropTerm');          // 删一个加性项（含参数内）
     pool.push('wrap', 'inject');
     const kind = pool[gRnd(pool.length)];
     if (kind === 'fn') {
@@ -2129,23 +2236,66 @@ function mutateFormula(base, strength) {
       const hh = numHits[gRnd(numHits.length)];
       const v = parseFloat(hh[0]);
       const nv = v + rr(-1, 1) * (Math.abs(v) || 1) * 0.5;
-      const ns = (Number.isInteger(v) && Math.random() < 0.5) ? String(Math.round(nv)) : nv.toFixed(3);
+      // 必须留小数点：GLSL ES 1.0 没有 int→float 隐式转换，写出 1 会让 (1 + p1r*0.3) 编译失败
+      const ns = (Number.isInteger(v) && Math.random() < 0.5) ? Math.round(nv).toFixed(1) : nv.toFixed(3);
       out = out.slice(0, hh.index) + ns + out.slice(hh.index + hh[0].length);
     } else if (kind === 'var') {
       const hh = atomHits[gRnd(atomHits.length)];
       const cur = hh[0];
-      const rep = (cur === 'z') ? 'c' : (cur === 'c') ? 'z' : (cur === 'p1r') ? 'p2r' : 'p1r';  // 同类互换，类型安全
-      out = out.slice(0, hh.index) + rep + out.slice(hh.index + hh[0].length);
+      // 同型互换，且目标必须在本公式里真实存在——有 z 无 c 的公式换成 c 就是 undeclared
+      const alt = ((cur === 'z' || cur === 'c') ? vecAtomsIn(out) : SCA_ATOMS).filter(v => v !== cur);
+      if (!alt.length) continue;
+      out = out.slice(0, hh.index) + alt[gRnd(alt.length)] + out.slice(hh.index + hh[0].length);
     } else if (kind === 'fn2') {
       const hh = atomHits[gRnd(atomHits.length)];
       const isVec = (hh[0] === 'z' || hh[0] === 'c');   // z/c 是 vec2，p1r/p2r 是 float
       out = out.slice(0, hh.index) + binWrap(hh[0], isVec) + out.slice(hh.index + hh[0].length);
     } else if (kind === 'wrapSub') {
-      const p = parenPos[gRnd(parenPos.length)];
-      if (p > 0 && /\w/.test(out[p - 1])) continue;   // '(' 前是标识符→是函数调用括号，插入会黏连（csqr+sin→csqrsin），跳过
-      const q = matchParen(out, p);
-      if (q < 0) continue;   // 不平衡则跳过，不计入 edits
-      out = out.slice(0, p) + FN[gRnd(FN.length)] + '(' + out.slice(p, q + 1) + ')' + out.slice(q + 1);
+      // 从函数名起点整段包：csqr(z) → sin(csqr(z))。原来跳过函数调用括号，而真实公式里
+      // 括号几乎全是函数调用，这条算子等于常年空转
+      const p = parens[gRnd(parens.length)];
+      out = out.slice(0, p.nameStart) + FN[gRnd(FN.length)] + '(' + out.slice(p.nameStart, p.close + 1) + ')' + out.slice(p.close + 1);
+    } else if (kind === 'wrapArg') {
+      const p = calls[gRnd(calls.length)];
+      const as = splitArgs(out, p.open, p.close), a = as[gRnd(as.length)];
+      out = out.slice(0, a[0]) + FN[gRnd(FN.length)] + '(' + out.slice(a[0], a[1]) + ')' + out.slice(a[1]);
+    } else if (kind === 'injectArg') {
+      const p = calls[gRnd(calls.length)];
+      const as = splitArgs(out, p.open, p.close), a = as[gRnd(as.length)];
+      const e = out.slice(a[0], a[1]).trim();
+      // 只跟标量运算：vec2 op float 逐分量、float op float 仍是 float，参数类型不变，
+      // 不会打破 pow/atan/mix 的两参同型约束
+      const k = (Math.random() < 0.5) ? rr(0.2, 2.0).toFixed(3) : 'p' + (1 + gRnd(2)) + 'r';
+      const forms = ['(' + e + ') + ' + k, '(' + e + ') - ' + k, '(' + e + ') * ' + k, k + ' + (' + e + ')'];
+      out = out.slice(0, a[0]) + forms[gRnd(forms.length)] + out.slice(a[1]);
+    } else if (kind === 'unwrap') {
+      const p = peels[gRnd(peels.length)];
+      let inner = out.slice(p.open + 1, p.close).trim();
+      // 生长算子堆出的洋葱 sin(exp(abs(X))) 一次多剥几层，否则一层层剥永远追不上膨胀。
+      // 只剥 FN 里的一元 genType 函数（返回型=参数型），类型完全保持
+      for (let d = gRnd(3); d > 0; d--) {
+        const mm = /^([A-Za-z_]\w*)\s*\(/.exec(inner);
+        if (!mm || FN.indexOf(mm[1]) < 0) break;
+        const q = matchParen(inner, mm[0].length - 1);
+        if (q !== inner.length - 1) break;                                  // 整段必须就是这一个调用
+        if (splitArgs(inner, mm[0].length - 1, q).length !== 1) break;
+        const nx = inner.slice(mm[0].length, q).trim();
+        if (!nx) break;
+        inner = nx;
+      }
+      out = out.slice(0, p.nameStart) + (hasTopOp(inner) ? '(' + inner + ')' : inner) + out.slice(p.close + 1);
+    } else if (kind === 'dropTerm') {
+      const sp = drops[gRnd(drops.length)];
+      const ts = splitTerms(out.slice(sp[0], sp[1]));
+      // GLSL 里 vec2 + float 是标量广播（合法），所以删项会让 ctan(z) + 1.5 塌成纯 float。
+      // 唯一的 vec2 项必须留下，否则 cmul/fn1 的参数或 z 的 RHS 会变成 float
+      const vecIdx = ts.map((t, i) => looksVec(t.text) ? i : -1).filter(i => i >= 0);
+      const cand = ts.map((_, i) => i).filter(i => !(vecIdx.length === 1 && vecIdx[0] === i));
+      if (!cand.length) continue;
+      const d = cand[gRnd(cand.length)];
+      const kept = ts.filter((_, i) => i !== d)
+                     .map((t, i) => (i === 0 ? (t.sign === '-' ? '-' : '') : ' ' + t.sign + ' ') + t.text.trim()).join('');
+      out = out.slice(0, sp[0]) + kept + out.slice(sp[1]);
     } else if (kind === 'wrap') {
       out = withRHS(out, e => FN[gRnd(FN.length)] + '(' + e + ')');
     } else { // inject：加性平移 / 乘性缩放 / 交叉项（只作用于 RHS，保持语句合法）
@@ -2153,12 +2303,19 @@ function mutateFormula(base, strength) {
       switch (gRnd(3)) {
         case 0:  out = withRHS(out, e => '(' + e + ') ' + OPS[gRnd(OPS.length)] + ' ' + pr + '*' + rr(0.2, 1.5).toFixed(2)); break;
         case 1:  out = withRHS(out, e => '(' + e + ') * (1.0 + ' + pr + '*' + rr(-0.8, 0.8).toFixed(2) + ')'); break;
-        default: out = withRHS(out, e => '(' + e + ') + ' + pr + '*' + ATOMS[gRnd(ATOMS.length)] + '*' + rr(0.2, 1.2).toFixed(2));
+        default: {   // RHS 是 float 时只能加 float 项；是 vec2 时 vec2/float 都行（标量广播）
+          const poolA = looksVec(rhsOf(out)) ? vecAtomsIn(out).concat(SCA_ATOMS) : SCA_ATOMS;
+          const at = poolA[gRnd(poolA.length)];
+          out = withRHS(out, e => '(' + e + ') + ' + pr + '*' + at + '*' + rr(0.2, 1.2).toFixed(2));
+        }
       }
     }
+    if (refSig(out) !== sigBefore) { out = before; continue; }   // 丢了自引用就回滚，不计入 edits
     edits++;
   }
-  return out;
+  // 二元算子撞上负常数会拼出 p2r--0.70，被 GLSL 当成自减（l-value required）。
+  // 公式里不存在合法的 --/++，统一拆开
+  return out.replace(/--/g, '- -').replace(/\+\+/g, '+ +');
 }
 
 // 离屏缩略图渲染器（单个 GL 上下文，编译任意 code/decls/pre 绘制，再 blit 到 2D 画布）
