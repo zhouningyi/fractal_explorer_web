@@ -2092,6 +2092,17 @@ function mutateFormula(base, strength) {
     const rhs = m[1], start = m.index + m[0].indexOf(rhs);
     return code.slice(0, start) + fn(rhs) + code.slice(start + rhs.length);
   };
+  // 函数按「族」分类，换函数时优先跨族——避免进化 5 次还全是三角，推动引入 exp/log/sqrt/整形 等质变
+  const FN_FAMILY = { sin:0,cos:0,tan:0,asin:0,acos:0,atan:0,sinh:0,cosh:0,tanh:0,   // 0=三角/反三角/双曲
+                      exp:1,log:1,exp2:1,log2:1,                                       // 1=指数对数
+                      sqrt:2,inversesqrt:2,                                            // 2=幂根
+                      abs:3,sign:3,floor:3,ceil:3,fract:3,                             // 3=整形/绝对
+                      radians:4,degrees:4 };                                          // 4=线性
+  const pickCross = cur => {   // 75% 换成与 cur 不同族的函数，制造 sin→exp/sqrt 之类骨架质变
+    const alt = FN.filter(f => FN_FAMILY[f] !== FN_FAMILY[cur]);
+    const pool = (alt.length && Math.random() < 0.75) ? alt : FN;
+    return pool[gRnd(pool.length)];
+  };
   let out = base, edits = 0, guard = 0;
   while (edits < want && guard++ < 80) {
     const fnHits = [...out.matchAll(reFn)];
@@ -2101,7 +2112,7 @@ function mutateFormula(base, strength) {
     const parenPos = [];
     for (let i = 0; i < out.length; i++) if (out[i] === '(') parenPos.push(i);
     const pool = [];
-    if (fnHits.length)   pool.push('fn');
+    if (fnHits.length)   pool.push('fn', 'fn', 'fn');   // 换函数身份权重调高，推动跳出三角
     if (opHits.length)   pool.push('op');
     if (numHits.length)  pool.push('num', 'num');   // 常数微扰权重高些
     if (atomHits.length) pool.push('var', 'fn2');   // 变量互换 / 二元包裹
@@ -2110,7 +2121,7 @@ function mutateFormula(base, strength) {
     const kind = pool[gRnd(pool.length)];
     if (kind === 'fn') {
       const hh = fnHits[gRnd(fnHits.length)];
-      out = out.slice(0, hh.index) + FN[gRnd(FN.length)] + out.slice(hh.index + hh[0].length);
+      out = out.slice(0, hh.index) + pickCross(hh[0]) + out.slice(hh.index + hh[0].length);
     } else if (kind === 'op') {
       const hh = opHits[gRnd(opHits.length)];
       out = out.slice(0, hh.index) + OPS[gRnd(OPS.length)] + out.slice(hh.index + hh[0].length);
