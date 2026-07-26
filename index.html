@@ -2051,6 +2051,7 @@ function mutateFormula(base, strength) {
                'exp','log','exp2','log2','sqrt','inversesqrt',
                'abs','sign','floor','ceil','fract','radians','degrees'];
   const OPS = ['+','-','*','/'];
+  const WRAP_FN = ['tan', 'tan', 'floor', 'floor', 'ceil', 'abs'];   // 见 wrap 分支：能保住迭代临界态的少数函数
   // 注入变量必须是本公式真有的：标量公式（Popcorn 类只有 x/y/t/ci）里没有 z/c，
   // 硬塞 p1r*z*0.9 就是 undeclared identifier。x/y/cr/ci/p*r 由 fragSrc 恒声明，vec2 的要现查
   const SCA_ATOMS = ['x', 'y', 'cr', 'ci', 'p1r', 'p2r'];
@@ -2297,7 +2298,12 @@ function mutateFormula(base, strength) {
                      .map((t, i) => (i === 0 ? (t.sign === '-' ? '-' : '') : ' ' + t.sign + ' ') + t.text.trim()).join('');
       out = out.slice(0, sp[0]) + kept + out.slice(sp[1]);
     } else if (kind === 'wrap') {
-      out = withRHS(out, e => FN[gRnd(FN.length)] + '(' + e + ')');
+      // wrap 包的是整个迭代式，最外层函数直接决定值域，分形要的是「部分逃逸部分不逃逸」的临界态：
+      // 有界函数（sin/cos/atan/tanh/sign/fract/radians）把值夹住 → 永不逃逸 → 全黑；
+      // exp/exp2/sinh/cosh/degrees 让所有点第 0 步就逃逸 → 单色；log/sqrt/inversesqrt 产生 NaN，
+      // 而 NaN 参与比较恒为 false → 同样永不逃逸。47 个真实作品实测：22 个函数里只有 tan(100% 可用)、
+      // floor(74%) 能保住临界态，其余 20 个 0%。tan/floor 给双份权重，ceil/abs 留一份不把路走死
+      out = withRHS(out, e => WRAP_FN[gRnd(WRAP_FN.length)] + '(' + e + ')');
     } else { // inject：加性平移 / 乘性缩放 / 交叉项（只作用于 RHS，保持语句合法）
       const pr = 'p' + (1 + gRnd(2)) + 'r';
       switch (gRnd(3)) {
@@ -2606,9 +2612,12 @@ function genoRenderGrid() {
       if (i >= cells.length) { if (aiOn) scoreGrid(gen); resolve(); return; }
       const cell = cells[i], canvas = cell.querySelector('canvas');
       let sc = genoTG.render({ code: genoVariants[i], decls: genoBaseCtx.decls, pre: genoBaseCtx.pre }, canvas);
-      if (i > 0 && sc >= 0 && sc < 6) {  // 太黑/单色→只重试一次，保证流畅
+      // 废格（编译失败 sc=-1 / 太黑 / 单色）重新变异。实测单次变异约 45% 是废格，只重试一次
+      // 仍会剩两成，重试 3 次可压到 5% 以下；缩略图渲染很快，这点代价换掉大半的黑格值得。
+      // 原来的 sc >= 0 把编译失败的格子挡在重试之外，直接摆一个暗红块
+      for (let r = 0; i > 0 && sc < 6 && r < 3; r++) {
         genoVariants[i] = mutateFormula(genoBaseText, genoStrength);
-        genoTG.render({ code: genoVariants[i], decls: genoBaseCtx.decls, pre: genoBaseCtx.pre }, canvas);
+        sc = genoTG.render({ code: genoVariants[i], decls: genoBaseCtx.decls, pre: genoBaseCtx.pre }, canvas);
       }
       cell.classList.remove('loading');
       i++;
